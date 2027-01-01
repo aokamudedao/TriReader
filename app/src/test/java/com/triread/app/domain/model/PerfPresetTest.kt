@@ -19,15 +19,15 @@ class PerfPresetTest {
     }
 
     @Test
-    fun balancedAndHdPresetsKeepGlassWithExpectedBudgets() {
+    fun balancedAndHdPresetsDisableGlassWithExpectedBudgets() {
         val balanced = applyPerfPreset(ReaderSettings(), PerfPreset.BALANCED)
-        assertTrue(balanced.glassEffect)
+        assertFalse(balanced.glassEffect)
         assertEquals(320, balanced.coverSizePx)
-        assertEquals(48, balanced.shelfCacheMb)
+        assertEquals(64, balanced.shelfCacheMb)
         assertTrue(PerfRuntimeConfig.from(balanced).quickTabFade)
 
         val hd = applyPerfPreset(ReaderSettings(), PerfPreset.HD)
-        assertTrue(hd.glassEffect)
+        assertFalse(hd.glassEffect)
         assertEquals(480, hd.coverSizePx)
         assertEquals(96, hd.shelfCacheMb)
     }
@@ -38,6 +38,6 @@ class PerfPresetTest {
         assertTrue(defaults.keepAliveTabs)
         assertTrue(defaults.prefetchNextChapter)
         assertEquals(320, defaults.coverSizePx)
-        assertEquals(48, defaults.shelfCacheMb)
+        assertEquals(64, defaults.shelfCacheMb)
     }
 }

@@ -35,8 +35,12 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.launch
@@ -122,13 +126,13 @@ fun SettingsScreen(
         MineItem(
             icon = Icons.Outlined.CloudDownload,
             title = "云端收藏导入",
-            subtitle = "从绿站 Novelia / 文库8 云端书架同步到本地书架",
+            subtitle = "绿站 / 文库8 书架导入",
             onClick = onOpenCloudImport,
         ),
         MineItem(
             icon = Icons.Outlined.Cloud,
             title = "书源诊断",
-            subtitle = "ESJ · 文库8 · 绿站 连接测试与步骤明细",
+            subtitle = "接口连通与诊断",
             onClick = onOpenDiagnostics,
         ),
         MineItem(
@@ -145,11 +149,84 @@ fun SettingsScreen(
             onClick = onOpenTroubleshooting,
         ),
     )
+    var updateDialogOpen by remember { mutableStateOf(false) }
+    var updateChecking by remember { mutableStateOf(false) }
+    var updateDownloading by remember { mutableStateOf(false) }
+    var updateProgress by remember { mutableStateOf(0f) }
+    var updateRelease by remember { mutableStateOf<com.triread.app.domain.update.ReleaseInfo?>(null) }
+    var updateMessage by remember { mutableStateOf("") }
+    var downloadedApk by remember { mutableStateOf<java.io.File?>(null) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+
+    fun installApk(file: java.io.File) {
+        runCatching {
+            val pm = context.packageManager
+            if (android.os.Build.VERSION.SDK_INT >= 26 && !pm.canRequestPackageInstalls()) {
+                updateMessage = "请先允许「安装未知应用」，然后回来重新安装"
+                val intent = android.content.Intent(
+                    android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                    android.net.Uri.parse("package:${context.packageName}"),
+                )
+                context.startActivity(intent)
+                return
+            }
+            val uri = androidx.core.content.FileProvider.getUriForFile(
+                context, "${context.packageName}.fileprovider", file,
+            )
+            val intent = android.content.Intent(android.content.Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, "application/vnd.android.package-archive")
+                addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
+        }.onFailure {
+            updateMessage = "无法打开安装器：${it.message}"
+        }
+    }
+
+    fun openReleasePage(url: String) {
+        runCatching {
+            context.startActivity(
+                android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))
+                    .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
+            )
+        }
+    }
+
+    fun startCheckUpdate() {
+        if (updateChecking || updateDownloading) return
+        updateDialogOpen = true
+        updateChecking = true
+        updateMessage = "正在检查新版本…"
+        updateRelease = null
+        downloadedApk = null
+        updateProgress = 0f
+        scope.launch {
+            runCatching { com.triread.app.domain.update.AppUpdateManager.checkLatest() }
+                .onSuccess { rel ->
+                    updateChecking = false
+                    updateRelease = rel
+                    val cmp = com.triread.app.domain.update.compareVersions(rel.versionName, BuildConfig.VERSION_NAME)
+                    updateMessage = if (cmp > 0) "发现新版本 v${rel.versionName}" else "当前已是最新版本"
+                }
+                .onFailure { e ->
+                    updateChecking = false
+                    updateMessage = e.message ?: "检查失败，请检查网络后重试"
+                }
+        }
+    }
+
     val aboutItems = listOf(
         MineItem(
             icon = Icons.Outlined.Info,
+            title = "检查更新",
+            subtitle = "当前版本 v${BuildConfig.VERSION_NAME}",
+            trailingText = if (updateChecking) "检查中" else "检查",
+            onClick = { startCheckUpdate() },
+        ),
+        MineItem(
+            icon = Icons.Outlined.Info,
             title = "关于 TriReader",
-            subtitle = "版本 ${BuildConfig.VERSION_NAME} · 三源聚合阅读",
+            subtitle = "多源轻小说阅读器",
             trailingText = BuildConfig.VERSION_NAME,
         ),
     )
@@ -161,7 +238,7 @@ fun SettingsScreen(
         EditorialHeader(
             overline = "TriReader / Profile",
             title = "我的",
-            subtitle = "账号、阅读偏好、性能与本地数据",
+            subtitle = null,
             modifier = Modifier.padding(horizontal = 20.dp),
             trailing = {
                 Surface(
@@ -220,27 +297,6 @@ fun SettingsScreen(
         EditorialSectionHeader(index = "01", title = "界面与动效", overline = "01 / INTERFACE & MOTION")
         Spacer(Modifier.height(10.dp))
         GlassCard(contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 10.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text("玻璃拟态效果", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
-                    Text(
-                        "开启半透明玻璃卡与渐变柔光背景；关闭后用实色卡与纯色底更省电",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                Spacer(Modifier.width(12.dp))
-                Switch(
-                    checked = settings.glassEffect,
-                    onCheckedChange = { checked ->
-                        scope.launch { app.container.settingsStore.update { it.copy(glassEffect = checked) } }
-                    },
-                )
-            }
-            Spacer(Modifier.height(10.dp))
             Text("页面切换动画", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
             Text(
                 NavTransitionMode.entries.first { it == settings.navTransition }.description,
@@ -339,6 +395,93 @@ fun SettingsScreen(
         )
         Spacer(Modifier.height(24.dp))
         }
+        }
+
+        if (updateDialogOpen) {
+            androidx.compose.material3.AlertDialog(
+                onDismissRequest = { if (!updateDownloading) updateDialogOpen = false },
+                title = {
+                    Text(
+                        when {
+                            updateDownloading -> "正在下载更新"
+                            updateRelease != null && com.triread.app.domain.update.compareVersions(updateRelease!!.versionName, BuildConfig.VERSION_NAME) > 0 -> "发现新版本"
+                            else -> "检查更新"
+                        },
+                    )
+                },
+                text = {
+                    Column {
+                        Text(updateMessage, style = MaterialTheme.typography.bodyMedium)
+                        if (updateDownloading) {
+                            Spacer(Modifier.height(12.dp))
+                            androidx.compose.material3.LinearProgressIndicator(
+                                progress = { updateProgress },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            Spacer(Modifier.height(6.dp))
+                            Text("${(updateProgress * 100).toInt()}%", style = MaterialTheme.typography.bodySmall)
+                        } else if (updateRelease != null) {
+                            val rel = updateRelease!!
+                            if (com.triread.app.domain.update.compareVersions(rel.versionName, BuildConfig.VERSION_NAME) > 0) {
+                                if (rel.notes.isNotBlank()) {
+                                    Spacer(Modifier.height(10.dp))
+                                    Text(rel.notes.take(500), style = MaterialTheme.typography.bodySmall)
+                                }
+                                if (rel.apkUrl == null) {
+                                    Spacer(Modifier.height(10.dp))
+                                    Text("暂未附带安装包，可前往发布页下载", style = MaterialTheme.typography.bodySmall)
+                                }
+                            }
+                        }
+                    }
+                },
+                confirmButton = {
+                    when {
+                        updateDownloading -> {}
+                        downloadedApk != null && downloadedApk!!.exists() -> {
+                            TextButton(onClick = { installApk(downloadedApk!!) }) { Text("立即安装") }
+                        }
+                        updateRelease != null && updateRelease!!.apkUrl != null &&
+                            com.triread.app.domain.update.compareVersions(updateRelease!!.versionName, BuildConfig.VERSION_NAME) > 0 -> {
+                            TextButton(onClick = {
+                                val url = updateRelease!!.apkUrl!!
+                                updateDownloading = true
+                                updateProgress = 0f
+                                updateMessage = "正在下载 v${updateRelease!!.versionName}…"
+                                scope.launch {
+                                    val dest = java.io.File(context.cacheDir, "updates/TriReader-${updateRelease!!.versionName}.apk")
+                                    runCatching {
+                                        com.triread.app.domain.update.AppUpdateManager.downloadApk(url, dest) { p ->
+                                            updateProgress = p
+                                        }
+                                    }.onSuccess { file ->
+                                        downloadedApk = file
+                                        updateDownloading = false
+                                        updateMessage = "下载完成，即将调起安装"
+                                        installApk(file)
+                                    }.onFailure { e ->
+                                        updateDownloading = false
+                                        updateMessage = e.message ?: "下载失败"
+                                    }
+                                }
+                            }) { Text("下载更新") }
+                        }
+                        updateRelease != null && com.triread.app.domain.update.compareVersions(updateRelease!!.versionName, BuildConfig.VERSION_NAME) > 0 -> {
+                            TextButton(onClick = { openReleasePage(updateRelease!!.htmlUrl.ifBlank { com.triread.app.domain.update.AppUpdateManager.RELEASES_PAGE }) }) {
+                                Text("前往下载页")
+                            }
+                        }
+                        else -> {
+                            TextButton(onClick = { if (!updateChecking) updateDialogOpen = false }) { Text("确定") }
+                        }
+                    }
+                },
+                dismissButton = {
+                    if (!updateDownloading) {
+                        TextButton(onClick = { updateDialogOpen = false }) { Text("关闭") }
+                    }
+                },
+            )
         }
     }
 }

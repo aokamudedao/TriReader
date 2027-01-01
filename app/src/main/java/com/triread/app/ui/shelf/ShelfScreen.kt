@@ -131,14 +131,13 @@ fun ShelfScreen(
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     val focusManager = LocalFocusManager.current
     val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+    var focusClearedOnce by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(Unit) {
-        // Compose restores the previous focus on recomposition; clear it after the
-        // first frame so the search field never pops the IME when returning to the shelf.
-        focusManager.clearFocus(force = true)
-        keyboard?.hide()
-        kotlinx.coroutines.delay(180)
-        focusManager.clearFocus(force = true)
-        keyboard?.hide()
+        if (!focusClearedOnce) {
+            focusClearedOnce = true
+            focusManager.clearFocus(force = false)
+            keyboard?.hide()
+        }
     }
 
     val visible = remember(books, ui.filter, ui.query) {
@@ -160,21 +159,20 @@ fun ShelfScreen(
     LazyVerticalGrid(
         columns = GridCells.Fixed(if (ui.viewMode == ShelfViewMode.GRID) 3 else 1),
         modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 28.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         item(key = "header", span = { GridItemSpan(maxLineSpan) }) {
-            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(4.dp))
             EditorialHeader(
-                overline = "TriReader / Reading Archive",
-                title = "我的书架 (${books.size})",
-                subtitle = "四源聚合与本地共读，一处续读",
+                title = "我的书架",
+                subtitle = "${books.size} 本",
                 trailing = {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Surface(
                             modifier = Modifier
-                                .size(42.dp)
+                                .size(38.dp)
                                 .clip(CircleShape)
                                 .clickable(enabled = !ui.importing) { importLauncher.launch(arrayOf("*/*")) },
                             shape = CircleShape,
@@ -185,7 +183,7 @@ fun ShelfScreen(
                                 Icon(
                                     imageVector = Icons.Outlined.UploadFile,
                                     contentDescription = "导入本地文件",
-                                    modifier = Modifier.size(20.dp),
+                                    modifier = Modifier.size(19.dp),
                                     tint = MaterialTheme.colorScheme.primary,
                                 )
                             }
@@ -193,34 +191,19 @@ fun ShelfScreen(
                         Spacer(Modifier.width(8.dp))
                         Surface(
                             modifier = Modifier
-                                .size(42.dp)
+                                .size(38.dp)
                                 .clip(CircleShape)
                                 .clickable(onClick = onCloudImportClick),
                             shape = CircleShape,
                             color = MaterialTheme.colorScheme.surface,
-                            border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(
                                     imageVector = Icons.Outlined.CloudDownload,
                                     contentDescription = "云端收藏导入",
-                                    modifier = Modifier.size(20.dp),
+                                    modifier = Modifier.size(19.dp),
                                     tint = MaterialTheme.colorScheme.primary,
-                                )
-                            }
-                        }
-                        Spacer(Modifier.width(8.dp))
-                        Surface(
-                            modifier = Modifier.size(42.dp),
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.primary,
-                            contentColor = MaterialTheme.colorScheme.onPrimary,
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Outlined.MenuBook,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(20.dp),
                                 )
                             }
                         }
@@ -323,16 +306,11 @@ fun ShelfScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    text = "视图",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
                 ShelfViewMode.entries.forEach { mode ->
                     val label = when (mode) {
                         ShelfViewMode.GRID -> "网格"
                         ShelfViewMode.LIST -> "列表"
-                        ShelfViewMode.SPINE -> "3D 书架"
+                        ShelfViewMode.SPINE -> "3D"
                     }
                     Surface(
                         onClick = { viewModel.setViewMode(mode) },
@@ -350,7 +328,7 @@ fun ShelfScreen(
                 }
                 Spacer(Modifier.weight(1f))
                 Text(
-                    text = "${visible.size} 本",
+                    text = "长按可管理",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -434,7 +412,7 @@ fun ShelfScreen(
         item(key = "footer", span = { GridItemSpan(maxLineSpan) }) {
             Spacer(Modifier.height(4.dp))
             Text(
-                text = if (books.isEmpty()) "TriReader · 本地书架，无需登录" else "共 ${books.size} 本 · 长按书籍可管理",
+                text = if (books.isEmpty()) "" else "${books.size} 本 · 长按可管理",
                 modifier = Modifier.fillMaxWidth(),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -721,89 +699,58 @@ private fun Modifier.combinedClickableCompat(onClick: () -> Unit): Modifier =
 @Composable
 private fun ContinueCard(book: ShelfBook, onContinue: () -> Unit) {
     Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onContinue),
+        shape = RoundedCornerShape(14.dp),
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     ) {
-        Column(Modifier.padding(16.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = if (book.hasProgress) "继续阅读" else "开始阅读",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.weight(1f),
-                )
-                Text(
-                    text = book.progress?.let { "${(it * 100).toInt()}% · ${book.key.source.displayName}" }
-                        ?: book.key.source.displayName,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            Spacer(Modifier.height(12.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                BookCover(
-                    title = book.title,
-                    author = book.author,
-                    coverUrl = book.coverUrl,
-                    source = book.key.source,
-                    modifier = Modifier
-                        .width(64.dp)
-                        .aspectRatio(0.68f),
-                    corner = 8.dp,
-                    titleSizeSp = 9,
-                )
-                Spacer(Modifier.width(14.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        text = book.title,
-                        style = MaterialTheme.typography.titleLarge,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        text = book.lastChapterTitle?.takeIf { it.isNotBlank() }
-                            ?: (book.chapterCount?.let { "共 $it 章 · 尚未开始" } ?: "尚未开始阅读"),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    val progress = book.progress
-                    if (progress != null) {
-                        Spacer(Modifier.height(10.dp))
-                        LinearProgressIndicator(
-                            progress = { progress },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(4.dp),
-                            color = MaterialTheme.colorScheme.primary,
-                            trackColor = MaterialTheme.colorScheme.surfaceVariant,
-                        )
-                    }
-                }
-            }
-            Spacer(Modifier.height(14.dp))
-            Button(
-                onClick = onContinue,
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            BookCover(
+                title = book.title,
+                author = book.author,
+                coverUrl = book.coverUrl,
+                source = book.key.source,
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .height(44.dp),
-                shape = RoundedCornerShape(12.dp),
+                    .width(38.dp)
+                    .height(50.dp),
+                corner = 5.dp,
+                titleSizeSp = 7,
+            )
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = book.title,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = (book.lastChapterTitle?.takeIf { it.isNotBlank() } ?: "开始阅读") +
+                        (book.progress?.let { " · ${(it * 100).toInt()}%" } ?: ""),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Spacer(Modifier.width(8.dp))
+            Surface(
+                onClick = onContinue,
+                shape = RoundedCornerShape(50),
+                color = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
             ) {
                 Text(
-                    text = if (book.hasProgress) "继续阅读" else "开始阅读",
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                Spacer(Modifier.width(6.dp))
-                Icon(
-                    imageVector = Icons.AutoMirrored.Outlined.ArrowForward,
-                    contentDescription = null,
-                    modifier = Modifier.size(16.dp),
+                    text = "继续",
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                    style = MaterialTheme.typography.labelMedium,
                 )
             }
         }

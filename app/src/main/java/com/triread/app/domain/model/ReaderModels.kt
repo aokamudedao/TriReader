@@ -48,7 +48,7 @@ enum class PerfPreset(val label: String, val description: String) {
 data class PerfRuntimeConfig(
     val keepAliveTabs: Boolean = true,
     val coverSizePx: Int = 320,
-    val shelfCacheMb: Int = 48,
+    val shelfCacheMb: Int = 64,
     val quickTabFade: Boolean = true,
 ) {
     companion object {
@@ -73,15 +73,15 @@ fun applyPerfPreset(settings: ReaderSettings, preset: PerfPreset): ReaderSetting
     )
     PerfPreset.BALANCED -> settings.copy(
         perfPreset = preset,
-        glassEffect = true,
+        glassEffect = false,
         navTransition = NavTransitionMode.SLIDE,
         keepAliveTabs = true,
         coverSizePx = 320,
-        shelfCacheMb = 48,
+        shelfCacheMb = 64,
     )
     PerfPreset.HD -> settings.copy(
         perfPreset = preset,
-        glassEffect = true,
+        glassEffect = false,
         navTransition = NavTransitionMode.SLIDE,
         keepAliveTabs = true,
         coverSizePx = 480,
@@ -115,7 +115,7 @@ data class ReaderSettings(
     val perfPreset: PerfPreset = PerfPreset.BALANCED,
     val keepAliveTabs: Boolean = true,
     val coverSizePx: Int = 320,
-    val shelfCacheMb: Int = 48,
+    val shelfCacheMb: Int = 64,
     val prefetchNextChapter: Boolean = true,
     val prefetchCount: Int = 3,
 ) {

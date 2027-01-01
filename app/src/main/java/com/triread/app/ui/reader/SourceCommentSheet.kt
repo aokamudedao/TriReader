@@ -118,10 +118,10 @@ fun SourceCommentSheet(
     }
 
     val sourceHint = when (bookKey.source) {
-        SourceId.ESJ -> "源站：ESJ 本章留言板"
-        SourceId.NOVELIA -> "源站：绿站作品讨论区"
-        SourceId.WENKU8 -> "源站：文库8 作品书评（点击条目展开全文与回复）"
-        SourceId.LEGER -> "源站：韩轻（Novalpie）作品评论"
+        SourceId.ESJ -> "ESJ · 本章留言"
+        SourceId.NOVELIA -> "绿站 · 作品讨论"
+        SourceId.WENKU8 -> "文库8 · 书评（点按展开）"
+        SourceId.LEGER -> "韩轻 · 源站评论"
         SourceId.LOCAL -> "本地导入文件"
     }
     val externalUrl: String? = when (bookKey.source) {

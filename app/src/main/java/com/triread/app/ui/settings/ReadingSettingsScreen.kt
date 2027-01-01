@@ -137,27 +137,6 @@ fun ReadingSettingsScreen(
                             }
                         }
                         Spacer(Modifier.height(12.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Column(Modifier.weight(1f)) {
-                                Text(
-                                    text = "玻璃拟态效果",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                )
-                                Text(
-                                    text = "关闭后使用不透明实色卡片与纯色背景",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                            Switch(
-                                checked = draft.glassEffect,
-                                onCheckedChange = { checked -> apply(draft.copy(glassEffect = checked)) },
-                            )
-                        }
                     }
                 }
                 Spacer(Modifier.height(12.dp))

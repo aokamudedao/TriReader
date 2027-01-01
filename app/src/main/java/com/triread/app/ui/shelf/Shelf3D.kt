@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowForward
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -134,8 +135,8 @@ internal object ShelfGeometry {
     fun bodyHeight(cover: Float): Float = (cover - 20f) * 166f / 118f + 54f
     fun footprint(spine: Float, cover: Float): Float = spine + cover * DEPTH_X
     fun pullDistance(cover: Float): Float = cover * 0.84f
-    fun baseY(cover: Float, height: Float): Float = -cover * DEPTH_Y + height * 0.60f + 12f
-    fun rowHeight(cover: Float, height: Float): Float = baseY(cover, height) + height + 60f
+    fun baseY(cover: Float, height: Float): Float = (height * 0.48f + 4f).coerceAtLeast(92f)
+    fun rowHeight(cover: Float, height: Float): Float = baseY(cover, height) + height + 26f
 
     fun railY(distance: Float): Float {
         val d = distance.coerceIn(-7f, 7f)
@@ -769,6 +770,23 @@ private class ShelfRenderer(
         return ShelfTexturePool.get(key)
     }
 
+    fun hasRest(book: ShelfBook, number: Int, coverBitmap: ImageBitmap?): Boolean {
+        val prefix = "r|${book.canonical}|$number|${metrics.spine}|${metrics.cover}|${metrics.bodyHeight}|${colors.dark}|"
+        val coverTag = coverBitmap?.let { System.identityHashCode(it).toString() } ?: "none"
+        return ShelfTexturePool.get(prefix + coverTag) != null
+    }
+
+    fun hasSpine(book: ShelfBook, number: Int): Boolean {
+        val key = "s|${book.canonical}|$number|${metrics.spine}|${metrics.bodyHeight}|${colors.dark}"
+        return ShelfTexturePool.get(key) != null
+    }
+
+    fun hasCover(book: ShelfBook, number: Int, coverBitmap: ImageBitmap?): Boolean {
+        val prefix = "c|${book.canonical}|$number|${metrics.cover}|${metrics.bodyHeight}|${colors.dark}|"
+        val coverTag = coverBitmap?.let { System.identityHashCode(it).toString() } ?: "none"
+        return ShelfTexturePool.get(prefix + coverTag) != null
+    }
+
     fun peekCover(book: ShelfBook, number: Int, coverBitmap: ImageBitmap?): Bitmap? {
         val prefix = "c|${book.canonical}|$number|${metrics.cover}|${metrics.bodyHeight}|${colors.dark}|"
         val coverTag = coverBitmap?.let { System.identityHashCode(it).toString() } ?: "none"
@@ -830,39 +848,72 @@ internal fun ArchiveShelf(
         }
         val bakeVersion = remember { androidx.compose.runtime.mutableIntStateOf(0) }
         val coverBatch = coverCache.version.intValue
-
         val currentIndexState = androidx.compose.runtime.rememberUpdatedState(activeIndex)
-        // 后台预烘焙纹理：不随焦点变化重启；封面整批到位时仅递增一次版本触发增量烘焙。
+
+        // 持续跟随焦点的后台预烘焙：滑到哪里就补齐哪里，只烘缓存中缺失的纹理；
+        // 只在真正生成了新纹理时刷新画布，并以最短间隔节流，绝不打断滑动手势帧。
         LaunchedEffect(listKey, faces, coverBatch, metrics.reach) {
             if (books.isEmpty()) return@LaunchedEffect
             val snapshotBooks = books
             val snapshotRuns = spineRuns
-            val snapshotCovers = coverCache.map.toMap()
-            val center = Math.floorMod(currentIndexState.value, snapshotBooks.size)
             withContext(shelfBakeDispatcher) {
                 val size = snapshotBooks.size
-                // 按距离焦点由近到远烘焙，优先保住当前屏幕中心附近的书。
-                val preheatRadius = (metrics.reach + 6).coerceIn(12, 28)
-                val offsets = ArrayList<Int>(preheatRadius * 2 + 1).apply {
-                    add(0)
-                    for (r in 1..preheatRadius) { add(r); add(-r) }
-                }
-                // 分两段：先烘可见圈并刷新一次让首屏尽快出字，再烘外圈余量最后合并刷新一次，不打断滑动帧。
-                val inner = offsets.filter { abs(it) <= metrics.reach }
-                val outer = offsets.filter { abs(it) > metrics.reach }
-                for (batch in listOf(inner, outer)) {
-                    for (offset in batch) {
+                val preheatRadius = 26
+                val movingRadius = 4
+                while (true) {
+                    ensureActive()
+                    val center = Math.floorMod(currentIndexState.value, size)
+                    // 按离当前焦点由近到远收集窗口内缺失纹理的任务
+                    val orderedOffsets = ArrayList<Int>((preheatRadius * 2) + 1)
+                    orderedOffsets.add(0)
+                    for (r in 1..preheatRadius) { orderedOffsets.add(r); orderedOffsets.add(-r) }
+
+                    var bakedThisRound = 0
+                    var lastNotifyMs = 0L
+                    for (offset in orderedOffsets) {
                         ensureActive()
+                        // 每完成一批后若用户焦点已大幅移动，优先切换到新中心
+                        if ((offset and 7) == 0) {
+                            val nowCenter = Math.floorMod(currentIndexState.value, size)
+                            if (kotlin.math.abs(nowCenter - center) > movingRadius + 4 && kotlin.math.abs(nowCenter - center) < size / 2) {
+                                break
+                            }
+                        }
                         val index = Math.floorMod(center + offset, size)
                         val book = snapshotBooks[index]
                         val runs = snapshotRuns.getOrElse(index) { archiveSpineRuns(book.title) }
-                        bakeRest(faces, book, index, snapshotRuns, snapshotCovers, bakeTextMeasurer, density, layoutDirection)
-                        if (abs(offset) <= 4) {
-                            faces.spine(book, index + 1, runs, bakeTextMeasurer, density, layoutDirection)
-                            faces.cover(book, index + 1, book.coverUrl?.let { snapshotCovers[it] }, bakeTextMeasurer, density, layoutDirection)
+                        val coverImg = book.coverUrl?.let { coverCache.map[it] }
+
+                        var created = false
+                        if (!faces.hasRest(book, index + 1, coverImg)) {
+                            faces.restVolume(book, index + 1, runs, coverImg, bakeTextMeasurer, density, layoutDirection)
+                            created = true
+                        }
+                        if (kotlin.math.abs(offset) <= movingRadius) {
+                            if (!faces.hasSpine(book, index + 1)) {
+                                faces.spine(book, index + 1, runs, bakeTextMeasurer, density, layoutDirection)
+                                created = true
+                            }
+                            if (!faces.hasCover(book, index + 1, coverImg)) {
+                                faces.cover(book, index + 1, coverImg, bakeTextMeasurer, density, layoutDirection)
+                                created = true
+                            }
+                        }
+                        if (created) {
+                            bakedThisRound++
+                            val nowMs = System.currentTimeMillis()
+                            if (bakedThisRound == 1 || nowMs - lastNotifyMs >= 140L) {
+                                lastNotifyMs = nowMs
+                                withContext(Dispatchers.Main.immediate) { bakeVersion.intValue += 1 }
+                            }
                         }
                     }
-                    withContext(Dispatchers.Main.immediate) { bakeVersion.intValue += 1 }
+                    if (bakedThisRound > 0) {
+                        withContext(Dispatchers.Main.immediate) { bakeVersion.intValue += 1 }
+                    } else {
+                        // 当前窗口纹理齐全时轻休眠，不消耗 CPU 也不触发任何重绘。
+                        kotlinx.coroutines.delay(140)
+                    }
                 }
             }
         }
@@ -871,11 +922,11 @@ internal fun ArchiveShelf(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                    .padding(horizontal = 14.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = "3D 书架 · 左右滑动或点按切换",
+                    text = "3D 书架",
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.weight(1f),
@@ -974,80 +1025,33 @@ internal fun ArchiveShelf(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 18.dp, vertical = 12.dp),
+                    .padding(horizontal = 14.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        text = activeBook.title,
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
+                Text(
+                    text = activeBook.title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = activeBook.key.source.displayName,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                IconButton(onClick = { onBookClick(activeBook.key) }, modifier = Modifier.size(34.dp)) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Outlined.ArrowForward,
+                        contentDescription = "详情",
+                        modifier = Modifier.size(18.dp),
+                        tint = MaterialTheme.colorScheme.primary,
                     )
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        text = buildList {
-                            add(activeBook.author.ifBlank { activeBook.key.source.displayName })
-                            add(activeBook.key.source.displayName)
-                            activeBook.progress?.let { add("已读 ${(it * 100).toInt()}%") }
-                        }.joinToString(" · "),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                Spacer(Modifier.width(10.dp))
-                Surface(
-                    onClick = { onBookClick(activeBook.key) },
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary,
-                    modifier = Modifier.size(42.dp),
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Outlined.ArrowForward,
-                            contentDescription = "查看详情",
-                            modifier = Modifier.size(20.dp),
-                        )
-                    }
                 }
             }
-            if (activeBook.hasProgress) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 18.dp)
-                        .padding(bottom = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    LinearProgressIndicator(
-                        progress = { activeBook.progress ?: 0f },
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(4.dp),
-                        color = MaterialTheme.colorScheme.primary,
-                        trackColor = MaterialTheme.colorScheme.surfaceVariant,
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    TextButton(
-                        onClick = { onContinue(activeBook) },
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
-                    ) { Text("继续阅读") }
-                }
-            }
-            Text(
-                text = "已经到底了",
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 2.dp, bottom = 14.dp),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-            )
         }
     }
 }

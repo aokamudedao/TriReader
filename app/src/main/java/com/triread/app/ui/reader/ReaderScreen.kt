@@ -119,7 +119,6 @@ import com.triread.app.domain.model.PageTurnAnimation
 import com.triread.app.domain.model.ReaderSettings
 import com.triread.app.domain.model.SourceId
 import com.triread.app.domain.model.TranslationEngine
-import com.triread.app.ui.components.LocalGlassEffect
 import com.triread.app.ui.components.openExternal
 import com.triread.app.ui.theme.ReaderPalette
 import com.triread.app.ui.theme.readerPalette
@@ -931,7 +930,7 @@ private fun ReaderTopBar(
 ) {
     Surface(
         modifier = modifier.fillMaxWidth(),
-        color = if (LocalGlassEffect.current) palette.surface.copy(alpha = 0.86f) else palette.surface,
+        color = palette.surface,
         shadowElevation = 0.dp,
     ) {
         Row(
@@ -1047,7 +1046,7 @@ private fun ReaderBottomBar(
 ) {
     Surface(
         modifier = modifier.fillMaxWidth(),
-        color = if (LocalGlassEffect.current) palette.surface.copy(alpha = 0.86f) else palette.surface,
+        color = palette.surface,
         shadowElevation = 0.dp,
     ) {
         Column(

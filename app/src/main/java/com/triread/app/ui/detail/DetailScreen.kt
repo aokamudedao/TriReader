@@ -68,8 +68,12 @@ import com.triread.app.domain.model.BookKey
 import com.triread.app.domain.model.ChapterRef
 import com.triread.app.domain.model.DownloadState
 import com.triread.app.domain.model.ShelfBook
+import com.triread.app.domain.model.SourceId
 import com.triread.app.domain.source.SourceError
 import com.triread.app.ui.components.BookCover
+import com.triread.app.ui.reader.SourceCommentSheet
+import com.triread.app.domain.model.ReaderTheme
+import com.triread.app.ui.theme.readerPalette
 import com.triread.app.ui.components.MessageCard
 import com.triread.app.ui.components.SourceBadgeFor
 import com.triread.app.ui.components.formatDate
@@ -94,6 +98,7 @@ fun DetailScreen(
     val download by viewModel.download.collectAsStateWithLifecycle()
     val context = LocalContext.current
     var confirmRemove by remember { mutableStateOf(false) }
+    var showComments by rememberSaveable { mutableStateOf(false) }
 
     Column(modifier = modifier.fillMaxSize()) {
         Row(
@@ -179,6 +184,7 @@ fun DetailScreen(
                     viewModel.prepareRead()
                     onRead(key, chapterId)
                 },
+                onOpenComments = { showComments = true },
                 modifier = Modifier.weight(1f),
             )
         }
@@ -202,6 +208,17 @@ fun DetailScreen(
             },
         )
     }
+
+    if (showComments && key.source != SourceId.LOCAL) {
+        val firstChapterId = state.detail?.chapters?.firstOrNull()?.id.orEmpty()
+        SourceCommentSheet(
+            bookKey = key,
+            chapterId = firstChapterId,
+            sourceUrl = state.detail?.sourceUrl,
+            palette = readerPalette(ReaderTheme.WARM),
+            onDismiss = { showComments = false },
+        )
+    }
 }
 
 private sealed interface ChapterRow {
@@ -222,6 +239,7 @@ private fun DetailContent(
     onAdd: () -> Unit,
     onRemoveRequest: () -> Unit,
     onRead: (String) -> Unit,
+    onOpenComments: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var descExpanded by rememberSaveable(detail.key.canonical) { mutableStateOf(false) }
@@ -383,6 +401,37 @@ private fun DetailContent(
                 }
             }
             Spacer(Modifier.height(10.dp))
+        }
+
+        if (detail.key.source != SourceId.LOCAL) {
+            item(key = "comments_entry") {
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onOpenComments() },
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "源站评论",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Text(
+                            text = "›",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
         }
 
         item(key = "download") {

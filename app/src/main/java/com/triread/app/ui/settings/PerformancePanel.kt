@@ -241,18 +241,12 @@ fun PerformancePanel(modifier: Modifier = Modifier) {
             Text("主界面切换", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(8.dp))
             SwitchRow(
-                title = "标签页常驻保活（推荐）",
-                subtitle = "四个底部标签共享内存常驻，切换不重载列表、不重发请求；关闭可省内存但切回需重新加载",
+                title = "标签页保活",
+                subtitle = "切回时不重建页面",
                 checked = settings.keepAliveTabs,
                 onChange = { v -> update { it.copy(keepAliveTabs = v) } },
             )
             HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp), color = MaterialTheme.colorScheme.outlineVariant)
-            SwitchRow(
-                title = "玻璃拟态效果",
-                subtitle = "关闭后半透明卡片与柔光背景替换为纯色实底，减少混合开销",
-                checked = settings.glassEffect,
-                onChange = { v -> update { it.copy(glassEffect = v) } },
-            )
             Spacer(Modifier.height(10.dp))
             Text("页面与标签过渡动画", style = MaterialTheme.typography.titleSmall)
             Text(
@@ -324,7 +318,7 @@ fun PerformancePanel(modifier: Modifier = Modifier) {
         GlassCard(contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 10.dp)) {
             SwitchRow(
                 title = "阅读时向后预缓存章节",
-                subtitle = "打开章节后后台自动串行预下载后续章节，翻章即开无需等待；已缓存章节自动跳过",
+                subtitle = "提前缓存后续章节，自动跳过已读与插图章",
                 checked = settings.prefetchNextChapter,
                 onChange = { v -> update { it.copy(prefetchNextChapter = v) } },
             )
