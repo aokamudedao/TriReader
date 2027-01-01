@@ -1519,6 +1519,7 @@ private fun SourceId.dotColor(): Color = when (this) {
     SourceId.NOVELIA -> Color(0xFF2E8B6E)
     SourceId.LEGER -> Color(0xFF4CAF50)
     SourceId.LOCAL -> Color(0xFFC9A227)
+    SourceId.PLUGIN -> Color(0xFF8E5EA2)
 }
 
 private fun Color.darken(amount: Float): Color {

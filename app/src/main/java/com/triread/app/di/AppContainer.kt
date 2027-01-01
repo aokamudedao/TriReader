@@ -113,6 +113,14 @@ class AppContainer(val application: Application) {
         )
     }
 
+    val pluginBridge: com.triread.app.data.plugin.PluginBridge by lazy { com.triread.app.data.plugin.DefaultPluginBridge() }
+    val pluginManager: com.triread.app.data.plugin.PluginManager by lazy {
+        com.triread.app.data.plugin.PluginManager(application, pluginBridge)
+    }
+    val pluginBookSource: com.triread.app.data.source.plugin.PluginBookSource by lazy {
+        com.triread.app.data.source.plugin.PluginBookSource(pluginManager)
+    }
+
     val sources: SourceRegistry by lazy {
         SourceRegistry(
             linkedMapOf(
@@ -121,6 +129,7 @@ class AppContainer(val application: Application) {
                 SourceId.NOVELIA to NoveliaSource(httpClients.novelia()),
                 SourceId.LEGER to legerSource,
                 SourceId.LOCAL to localBookSource,
+                SourceId.PLUGIN to pluginBookSource,
             ),
         )
     }

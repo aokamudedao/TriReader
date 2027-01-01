@@ -100,6 +100,7 @@ class AccountStore(context: Context) {
             SourceId.NOVELIA -> "novelia"
             SourceId.LEGER -> "leger"
             SourceId.LOCAL -> "local"
+            SourceId.PLUGIN -> "plugin"
         }
 
     private companion object {

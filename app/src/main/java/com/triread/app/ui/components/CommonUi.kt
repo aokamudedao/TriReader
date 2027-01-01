@@ -34,6 +34,7 @@ enum class SourceVisual(
     NOVELIA("绿站", NoveliaContainer, NoveliaContent),
     LEGER("韩轻", Color(0xFFE5F4EC), Color(0xFF16603B)),
     LOCAL("本地", Color(0xFFF1E9DA), Color(0xFF7A5424)),
+    PLUGIN("插件", Color(0xFFEFE8FA), Color(0xFF6234A3)),
 }
 
 @Composable

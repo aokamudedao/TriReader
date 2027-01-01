@@ -419,6 +419,7 @@ private fun SourceId.visual(): SourceVisual = when (this) {
     SourceId.NOVELIA -> SourceVisual.NOVELIA
     SourceId.LEGER -> SourceVisual.LEGER
     SourceId.LOCAL -> SourceVisual.LOCAL
+    SourceId.PLUGIN -> SourceVisual.PLUGIN
 }
 
 private fun SourceId.displayTitle(): String = when (this) {
@@ -427,6 +428,7 @@ private fun SourceId.displayTitle(): String = when (this) {
     SourceId.NOVELIA -> "绿站 Novelia"
     SourceId.LEGER -> "韩轻站 Leger（Novalpie）"
     SourceId.LOCAL -> "本地文件"
+    SourceId.PLUGIN -> "第三方插件书源"
 }
 
 private fun SourceId.endpointHint(): String = when (this) {
@@ -435,6 +437,7 @@ private fun SourceId.endpointHint(): String = when (this) {
     SourceId.NOVELIA -> "n.novelia.cc/api · JSON"
     SourceId.LEGER -> "novalpie.cc/api · 签名+加密"
     SourceId.LOCAL -> "本地私有目录"
+    SourceId.PLUGIN -> "第三方插件书源"
 }
 
 private fun formatDuration(ms: Long): String =

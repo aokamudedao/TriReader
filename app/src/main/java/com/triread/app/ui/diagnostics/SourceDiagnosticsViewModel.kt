@@ -152,7 +152,7 @@ class SourceDiagnosticsViewModel(private val container: AppContainer) : ViewMode
                     health.message
                 }
             }
-            SourceId.LOCAL -> Unit
+            SourceId.LOCAL, SourceId.PLUGIN -> Unit
             SourceId.NOVELIA -> {
                 container.noveliaBridgeReset()
                 diagnoseNovelia(bookSource, ::step)

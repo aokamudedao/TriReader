@@ -22,6 +22,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.BugReport
 import androidx.compose.material.icons.outlined.Cloud
+import androidx.compose.material.icons.outlined.Build
 import androidx.compose.material.icons.outlined.CloudDownload
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Lock
@@ -81,6 +82,7 @@ private fun sourceTitle(source: SourceId): String = when (source) {
     SourceId.NOVELIA -> "绿站 Novelia"
     SourceId.LEGER -> "韩轻站 Leger（Novalpie）"
     SourceId.LOCAL -> "本地文件"
+    SourceId.PLUGIN -> "第三方插件"
 }
 
 private fun sourceHint(source: SourceId, loggedIn: Boolean): String = when (source) {
@@ -89,6 +91,7 @@ private fun sourceHint(source: SourceId, loggedIn: Boolean): String = when (sour
     SourceId.NOVELIA -> if (loggedIn) "已登录 · 接口请求携带 Bearer 令牌" else "未登录 · 账号密码登录后保存令牌"
     SourceId.LEGER -> if (loggedIn) "已登录 · 韩轻正文解密与权限访问" else "未登录 · 网页登录自动提取凭证（或手动粘贴 Token）"
     SourceId.LOCAL -> "无需登录"
+    SourceId.PLUGIN -> "由插件自身处理鉴权"
 }
 
 @Composable
@@ -96,6 +99,7 @@ fun SettingsScreen(
     onOpenLogin: (SourceId) -> Unit = {},
     onOpenCloudImport: () -> Unit = {},
     onOpenContentFilter: () -> Unit = {},
+    onOpenPlugins: () -> Unit = {},
     onOpenDiagnostics: () -> Unit = {},
     onOpenReadingSettings: () -> Unit = {},
     onOpenStorage: () -> Unit = {},
@@ -123,6 +127,12 @@ fun SettingsScreen(
         ),
     )
     val dataItems = listOf(
+        MineItem(
+            icon = Icons.Outlined.Build,
+            title = "插件",
+            subtitle = "导入与管理书源插件，开放全部书源接口",
+            onClick = onOpenPlugins,
+        ),
         MineItem(
             icon = Icons.Outlined.CloudDownload,
             title = "云端收藏导入",

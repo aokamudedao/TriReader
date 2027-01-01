@@ -10,6 +10,7 @@ enum class SourceId(val displayName: String) {
     NOVELIA("绿站"),
     LEGER("韩轻"),
     LOCAL("本地"),
+    PLUGIN("插件"),
 }
 
 /** 参与发现页搜索与榜单的远程书源（本地导入文件书源不参与发现页远程拉取）。 */
@@ -38,6 +39,7 @@ data class BookKey(
             SourceId.NOVELIA -> "novelia:${provider.orEmpty()}/$bookId"
             SourceId.LEGER -> "leger:$bookId"
             SourceId.LOCAL -> "local:$bookId"
+            SourceId.PLUGIN -> "plugin:${provider.orEmpty()}/$bookId"
         }
 
     companion object {
@@ -62,6 +64,11 @@ data class BookKey(
 
                 "leger" -> BookKey(SourceId.LEGER, rest)
                 "local" -> BookKey(SourceId.LOCAL, rest)
+                "plugin" -> {
+                    val pluginId = rest.substringBefore('/', missingDelimiterValue = "")
+                    val innerId = rest.substringAfter('/', missingDelimiterValue = "")
+                    if (pluginId.isEmpty() || innerId.isEmpty()) null else BookKey(SourceId.PLUGIN, innerId, pluginId)
+                }
                 else -> null
             }
         }

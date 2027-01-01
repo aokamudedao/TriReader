@@ -72,6 +72,8 @@ import com.triread.app.ui.detail.DetailScreen
 import com.triread.app.ui.diagnostics.SourceDiagnosticsScreen
 import com.triread.app.ui.discover.DiscoverScreen
 import com.triread.app.ui.reader.ReaderScreen
+import com.triread.app.ui.plugin.PluginBrowserScreen
+import com.triread.app.ui.plugin.PluginSettingsScreen
 import com.triread.app.ui.settings.ContentFilterScreen
 import com.triread.app.ui.settings.ReadingSettingsScreen
 import com.triread.app.ui.settings.SettingsScreen
@@ -97,6 +99,8 @@ object Routes {
     const val CLOUD_IMPORT = "cloud_import"
     const val READING_SETTINGS = "reading_settings"
     const val CONTENT_FILTER = "content_filter"
+    const val PLUGINS = "plugins"
+    const val PLUGIN_BROWSER = "plugin_browser/{pluginId}"
     const val STORAGE = "storage"
     const val TROUBLESHOOTING = "troubleshooting"
     const val WENKU8_VERIFY = "wenku8_verify"
@@ -117,7 +121,7 @@ object Routes {
         com.triread.app.domain.model.SourceId.WENKU8 -> WENKU8_VERIFY
         com.triread.app.domain.model.SourceId.NOVELIA -> NOVELIA_LOGIN
         com.triread.app.domain.model.SourceId.LEGER -> LEGER_LOGIN
-        com.triread.app.domain.model.SourceId.LOCAL -> LOCAL_IMPORT_HINT
+        com.triread.app.domain.model.SourceId.LOCAL, com.triread.app.domain.model.SourceId.PLUGIN -> LOCAL_IMPORT_HINT
     }
 }
 
@@ -192,6 +196,7 @@ fun TriReaderNavHost(navTransition: NavTransitionMode = NavTransitionMode.SLIDE)
                                         onOpenLogin = { source -> overlayNavController.navigate(Routes.login(source)) },
                                         onOpenCloudImport = { overlayNavController.navigate(Routes.CLOUD_IMPORT) },
                                         onOpenContentFilter = { overlayNavController.navigate(Routes.CONTENT_FILTER) },
+                        onOpenPlugins = { overlayNavController.navigate(Routes.PLUGINS) },
                                         onOpenDiagnostics = { overlayNavController.navigate(Routes.DIAGNOSTICS) },
                                         onOpenReadingSettings = { overlayNavController.navigate(Routes.READING_SETTINGS) },
                                         onOpenStorage = { overlayNavController.navigate(Routes.STORAGE) },
@@ -289,6 +294,25 @@ fun TriReaderNavHost(navTransition: NavTransitionMode = NavTransitionMode.SLIDE)
                         composable(Routes.NOVELIA_LOGIN) {
                             NoveliaLoginScreen(
                                 onBack = { overlayNavController.popBackStack() },
+                                modifier = Modifier.statusBarsPadding(),
+                            )
+                        }
+                        composable(Routes.PLUGINS) {
+                            PluginSettingsScreen(
+                                onBack = { overlayNavController.popBackStack() },
+                                onOpenPluginBrowser = { id -> overlayNavController.navigate("plugin_browser/" + android.net.Uri.encode(id)) },
+                                modifier = Modifier.statusBarsPadding(),
+                            )
+                        }
+                        composable(
+                            route = Routes.PLUGIN_BROWSER,
+                            arguments = listOf(navArgument("pluginId") { type = NavType.StringType }),
+                        ) { entry ->
+                            val pid = entry.arguments?.getString("pluginId").orEmpty()
+                            PluginBrowserScreen(
+                                pluginId = pid,
+                                onBack = { overlayNavController.popBackStack() },
+                                onBookClick = { key -> overlayNavController.navigate(Routes.book(key)) },
                                 modifier = Modifier.statusBarsPadding(),
                             )
                         }

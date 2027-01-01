@@ -105,7 +105,7 @@ fun CloudImportScreen(
             val result = when (state.source) {
                 SourceId.NOVELIA -> container.cloudShelfRepository.fetchNovelia()
                 SourceId.WENKU8 -> container.cloudShelfRepository.fetchWenku8()
-                SourceId.ESJ, SourceId.LEGER, SourceId.LOCAL -> null
+                SourceId.ESJ, SourceId.LEGER, SourceId.LOCAL, SourceId.PLUGIN -> null
             }
             if (result != null) {
                 results[key] = result

@@ -59,6 +59,7 @@ private fun summary(source: SourceId, id: String, adult: Boolean = false) = Book
         SourceId.NOVELIA -> BookKey.novelia("syosetu", id)
         SourceId.LEGER -> BookKey(SourceId.LEGER, id)
         SourceId.LOCAL -> BookKey(SourceId.LOCAL, id)
+        SourceId.PLUGIN -> BookKey(SourceId.PLUGIN, id, provider = "test")
     },
     title = "T$id",
     isAdult = adult,

@@ -123,13 +123,14 @@ fun SourceCommentSheet(
         SourceId.WENKU8 -> "文库8 · 书评（点按展开）"
         SourceId.LEGER -> "韩轻 · 源站评论"
         SourceId.LOCAL -> "本地导入文件"
+        SourceId.PLUGIN -> "插件 · 源站评论"
     }
     val externalUrl: String? = when (bookKey.source) {
         SourceId.ESJ -> "https://www.esjzone.one/forum/${bookKey.bookId}/$chapterId.html"
         SourceId.NOVELIA -> sourceUrl ?: "https://n.novelia.cc/"
         SourceId.WENKU8 -> "http://www.wenku8.net/wap/article/reviews.php?aid=${bookKey.bookId}&type=all"
         SourceId.LEGER -> "https://novalpie.cc/book/${bookKey.bookId}"
-        SourceId.LOCAL -> null
+        SourceId.LOCAL, SourceId.PLUGIN -> null
     }
 
     ModalBottomSheet(

@@ -54,6 +54,7 @@ fun SourceId.visual(): SourceVisual = when (this) {
     SourceId.NOVELIA -> SourceVisual.NOVELIA
     SourceId.LEGER -> SourceVisual.LEGER
     SourceId.LOCAL -> SourceVisual.LOCAL
+    SourceId.PLUGIN -> SourceVisual.PLUGIN
 }
 
 @Composable

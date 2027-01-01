@@ -110,6 +110,7 @@ private val sourceOptions: List<Pair<SourceId?, String>> = listOf(
     SourceId.WENKU8 to "文库8",
     SourceId.NOVELIA to "绿站",
     SourceId.LEGER to "韩轻",
+    SourceId.PLUGIN to "插件",
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
