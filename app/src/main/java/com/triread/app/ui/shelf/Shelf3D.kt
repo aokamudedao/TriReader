@@ -829,40 +829,39 @@ internal fun ArchiveShelf(
         // 封面位图内容签名（加载到位的 URL 集合），避免 covers.size 相同但封面变化时漏烘焙。
         val coversSignature = remember(covers.toMap()) { covers.keys.sorted().joinToString("|") }
 
-        // 在后台线程预烘焙可见区 + 余量范围内的纹理，主线程 draw 帧只负责 blit。
-        LaunchedEffect(listKey, faces, coversSignature, metrics.reach, activeIndex) {
+        val currentIndexState = androidx.compose.runtime.rememberUpdatedState(activeIndex)
+        // 后台预烘焙纹理：不随每次焦点变化重启任务（只在书架列表/封面/宽度档位变化时跑一轮），主线程 draw 帧只 blit。
+        LaunchedEffect(listKey, faces, coversSignature, metrics.reach) {
             if (books.isEmpty()) return@LaunchedEffect
-                val snapshotBooks = books
+            val snapshotBooks = books
             val snapshotRuns = spineRuns
             val snapshotCovers = covers.toMap()
-            val center = Math.floorMod(activeIndex, snapshotBooks.size)
+            val center = Math.floorMod(currentIndexState.value, snapshotBooks.size)
             withContext(shelfBakeDispatcher) {
                 val size = snapshotBooks.size
-                // 先保证屏幕内静止书（±reach+4）有 restVolume。
-                var bakedSinceNotify = 0
-                // 按距离焦点由近到远烘焙，预算不足时也优先保住屏幕中心的书。
+                // 按距离焦点由近到远烘焙，优先保住当前屏幕中心附近的书。
                 val preheatRadius = (metrics.reach + 6).coerceIn(12, 28)
                 val offsets = ArrayList<Int>(preheatRadius * 2 + 1).apply {
                     add(0)
                     for (r in 1..preheatRadius) { add(r); add(-r) }
                 }
-                for (offset in offsets) {
-                    ensureActive()
-                    val index = Math.floorMod(center + offset, size)
-                    bakeRest(faces, snapshotBooks[index], index, snapshotRuns, snapshotCovers, bakeTextMeasurer, density, layoutDirection)
-                    // 只有 RADIUS(1.48) 内的动书需要独立书脊/封面，给中心 ±4 预烘焙足够余量。
-                    if (abs(offset) <= 4) {
+                // 分两段：先烘可见圈并刷新一次让首屏尽快出字，再烘外圈余量最后合并刷新一次，不打断滑动帧。
+                val inner = offsets.filter { abs(it) <= metrics.reach }
+                val outer = offsets.filter { abs(it) > metrics.reach }
+                for (batch in listOf(inner, outer)) {
+                    for (offset in batch) {
+                        ensureActive()
+                        val index = Math.floorMod(center + offset, size)
                         val book = snapshotBooks[index]
-                        faces.spine(book, index + 1, snapshotRuns.getOrElse(index) { archiveSpineRuns(book.title) }, bakeTextMeasurer, density, layoutDirection)
-                        faces.cover(book, index + 1, book.coverUrl?.let { snapshotCovers[it] }, bakeTextMeasurer, density, layoutDirection)
+                        val runs = snapshotRuns.getOrElse(index) { archiveSpineRuns(book.title) }
+                        bakeRest(faces, book, index, snapshotRuns, snapshotCovers, bakeTextMeasurer, density, layoutDirection)
+                        if (abs(offset) <= 4) {
+                            faces.spine(book, index + 1, runs, bakeTextMeasurer, density, layoutDirection)
+                            faces.cover(book, index + 1, book.coverUrl?.let { snapshotCovers[it] }, bakeTextMeasurer, density, layoutDirection)
+                        }
                     }
-                    bakedSinceNotify++
-                    if (bakedSinceNotify >= 8) {
-                        bakedSinceNotify = 0
-                        withContext(Dispatchers.Main.immediate) { bakeVersion.intValue += 1 }
-                    }
+                    withContext(Dispatchers.Main.immediate) { bakeVersion.intValue += 1 }
                 }
-                withContext(Dispatchers.Main.immediate) { bakeVersion.intValue += 1 }
             }
         }
 
@@ -1497,6 +1496,8 @@ private fun SourceId.dotColor(): Color = when (this) {
     SourceId.ESJ -> Color(0xFF3F63DD)
     SourceId.WENKU8 -> Color(0xFFB8863B)
     SourceId.NOVELIA -> Color(0xFF2E8B6E)
+    SourceId.LEGER -> Color(0xFF4CAF50)
+    SourceId.LOCAL -> Color(0xFFC9A227)
 }
 
 private fun Color.darken(amount: Float): Color {

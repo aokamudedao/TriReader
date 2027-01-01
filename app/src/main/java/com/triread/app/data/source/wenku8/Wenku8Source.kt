@@ -10,6 +10,9 @@ import com.triread.app.domain.model.SourceFilters
 import com.triread.app.domain.model.SourceId
 import com.triread.app.domain.model.SourcePage
 import com.triread.app.domain.source.BookSource
+import com.triread.app.domain.source.CommentCapable
+import com.triread.app.domain.source.SourceComment
+import com.triread.app.domain.source.SourceCommentPage
 import com.triread.app.domain.source.SourceError
 import com.triread.app.domain.source.SourceHealth
 import java.io.IOException
@@ -33,7 +36,7 @@ class Wenku8Source(
     private val client: OkHttpClient,
     baseUrl: String = WAP_ARTICLE_BASE,
     private val rateLimiter: RateLimiter = RateLimiter(300L),
-) : BookSource {
+) : BookSource, CommentCapable {
     override val id: SourceId = SourceId.WENKU8
 
     private val base: String = baseUrl.trimEnd('/') + "/"
@@ -247,6 +250,29 @@ class Wenku8Source(
         val body: String,
         val finalUrl: String,
     )
+
+
+    override suspend fun comments(key: BookKey, chapterId: String?, page: Int): SourceCommentPage {
+        requireSource(key)
+        val p = page.coerceAtLeast(0) + 1
+        val fetched = fetch("${base}reviews.php?aid=${key.bookId}&type=all&page=$p")
+        ensureOk(fetched)
+        if (fetched.code >= 400) throw SourceError.Remote(fetched.code, "文库8 书评请求失败（${fetched.code}）")
+        val parsed = Wenku8WapParser.parseReviews(fetched.body)
+        return SourceCommentPage(
+            items = parsed.items,
+            page = page.coerceAtLeast(0),
+            total = if (parsed.totalPages > 1) parsed.totalPages * 10 else parsed.items.size,
+            hasMore = p < parsed.totalPages,
+        )
+    }
+
+    override suspend fun commentBody(key: BookKey, comment: SourceComment): String? {
+        val rid = comment.reviewId ?: return null
+        val fetched = fetch("${base}reviewshow.php?rid=$rid")
+        if (fetched.code >= 400) return null
+        return runCatching { Wenku8WapParser.parseReviewBody(fetched.body).ifBlank { null } }.getOrNull()
+    }
 
     companion object {
         const val WAP_ARTICLE_BASE = "http://www.wenku8.net/wap/article/"

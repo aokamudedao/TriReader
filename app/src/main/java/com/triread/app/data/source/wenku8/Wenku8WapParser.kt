@@ -1,5 +1,7 @@
 package com.triread.app.data.source.wenku8
 
+import com.triread.app.domain.source.SourceComment
+
 import com.triread.app.domain.model.Block
 import com.triread.app.domain.model.BookDetail
 import com.triread.app.domain.model.BookKey
@@ -367,4 +369,68 @@ object Wenku8WapParser {
 
     private val footerMarkers = listOf("联系管理员", "聯繫管理員", "(c) 轻小说文库", "(c) 輕小說文庫", "进入电脑版文库", "進入電腦版文庫")
     private val navTitles = setOf("上章", "下章", "上一章", "下一章", "上一页", "下一页", "上页", "下页")
+
+    data class Wenku8ReviewList(val items: List<SourceComment>, val totalPages: Int)
+
+    private val reviewItemRegex = Regex(
+        "<a\\s+href=\"/wap/userinfo\\.php\\?id=\\d+\"[^>]*>(.*?)</a>\\s*:\\s*<a\\s+href=\"[^\"]*reviewshow\\.php\\?rid=(\\d+)\"[^>]*>(.*?)</a>\\s*\\[(\\d+)回复/([^\\]]+)\\]",
+        setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE),
+    )
+    private val reviewPagesRegex = Regex("""\[(\d+)/(\d+)\]""")
+
+    /** 解析文库8 WAP 书评列表（reviews.php?aid=..&type=all）。 */
+    fun parseReviews(wml: String): Wenku8ReviewList {
+        val items = reviewItemRegex.findAll(wml).map { m ->
+            val author = cleanFragment(m.groupValues[1]).ifBlank { "匿名书友" }
+            val rid = m.groupValues[2]
+            val title = cleanFragment(m.groupValues[3])
+            val replies = m.groupValues[4].toIntOrNull() ?: 0
+            val date = m.groupValues[5].trim()
+            SourceComment(
+                id = "w8_$rid",
+                author = author,
+                content = title,
+                title = title,
+                createdAt = date,
+                replyCount = replies,
+                reviewId = rid,
+            )
+        }.distinctBy { it.id }.toList()
+        val pages = reviewPagesRegex.findAll(wml).lastOrNull()?.groupValues?.get(2)?.toIntOrNull() ?: 1
+        return Wenku8ReviewList(items = items, totalPages = pages.coerceAtLeast(1))
+    }
+
+    /** 解析文库8 书评正文页（reviewshow.php?rid=..）：返回主楼全文与各楼回复的纯文本组合。 */
+    fun parseReviewBody(wml: String): String {
+        val titleMatch = Regex("主题：([^<\\n]+)").find(wml)
+        val title = titleMatch?.groupValues?.get(1)?.trim().orEmpty()
+        val startAnchor = wml.indexOf("userinfo.php")
+        val endAnchor = wml.indexOf("联系管理员").let { if (it > 0) it else wml.length }
+        if (startAnchor < 0) return title
+        val chunk = wml.substring(maxOf(0, startAnchor - 40), endAnchor)
+        // 每位发言者的起始都是 <a ... userinfo.php...>用户名</a>: 标记
+        val userTag = Regex("<a\\s+href=\"[^\"]*userinfo\\.php\\?id=\\d+\"[^>]*>(.*?)</a>\\s*:", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))
+        val matches = userTag.findAll(chunk).toList()
+        val lines = mutableListOf<String>()
+        matches.forEachIndexed { idx, m ->
+            val who = cleanFragment(m.groupValues[1])
+            val segStart = m.range.last + 1
+            val segEnd = if (idx + 1 < matches.size) matches[idx + 1].range.first else chunk.length
+            val body = cleanFragment(chunk.substring(segStart, segEnd))
+                .replace(Regex("""\[\d{4}-\d{2}-\d{2}\]\s*$"""), "")
+                .trim()
+            if (body.isNotEmpty()) {
+                lines.add(if (idx == 0) body else "【$who】$body")
+            }
+        }
+        val prefix = if (title.isNotEmpty()) "主题：$title\n\n" else ""
+        return prefix + lines.joinToString("\n\n")
+    }
+
+    private fun cleanFragment(fragment: String): String =
+        fragment.replace(Regex("<br\\s*/?>", RegexOption.IGNORE_CASE), "\n")
+            .split('\n')
+            .map { org.jsoup.Jsoup.parse(it).text().trim() }
+            .filter { it.isNotEmpty() }
+            .joinToString("\n")
 }

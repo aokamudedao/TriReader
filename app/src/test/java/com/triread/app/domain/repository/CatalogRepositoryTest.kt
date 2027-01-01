@@ -57,6 +57,8 @@ private fun summary(source: SourceId, id: String, adult: Boolean = false) = Book
         SourceId.ESJ -> BookKey.esj(id)
         SourceId.WENKU8 -> BookKey.wenku8(id)
         SourceId.NOVELIA -> BookKey.novelia("syosetu", id)
+        SourceId.LEGER -> BookKey(SourceId.LEGER, id)
+        SourceId.LOCAL -> BookKey(SourceId.LOCAL, id)
     },
     title = "T$id",
     isAdult = adult,
@@ -76,7 +78,7 @@ class CatalogRepositoryTest {
         val novelia = FakeCatalogSource(SourceId.NOVELIA, items = listOf(summary(SourceId.NOVELIA, "n1")), pages = 3)
         val repo = CatalogRepository(registry(esj, wenku8, novelia))
 
-        val results = repo.searchAll("魔法")
+        val results = repo.searchAll("魔法", sources = listOf(SourceId.ESJ, SourceId.WENKU8, SourceId.NOVELIA))
 
         assertEquals(listOf(SourceId.ESJ, SourceId.WENKU8, SourceId.NOVELIA), results.keys.toList())
         assertTrue(results.getValue(SourceId.ESJ).ok)

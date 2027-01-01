@@ -61,6 +61,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.triread.app.TriReaderApp
 import com.triread.app.domain.model.BookKey
 import com.triread.app.domain.model.BookSummary
+import com.triread.app.domain.model.DISCOVER_SOURCES
 import com.triread.app.domain.model.SourceId
 import com.triread.app.ui.components.DiscoverBookRow
 import com.triread.app.ui.components.MessageCard
@@ -72,6 +73,7 @@ private val tabOptions: List<Pair<SourceId?, String>> = listOf(
     SourceId.ESJ to "ESJ",
     SourceId.WENKU8 to "文库8",
     SourceId.NOVELIA to "绿站",
+    SourceId.LEGER to "韩轻",
 )
 
 private val esjCategories = listOf("/list/1/" to "轻小说", "/list-21/" to "原创")
@@ -115,7 +117,7 @@ fun DiscoverScreen(
                     )
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        text = "一次搜索，三个书源",
+                        text = "一次搜索，四个书源",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -227,7 +229,7 @@ fun DiscoverScreen(
                     Spacer(Modifier.height(12.dp))
                 }
             }
-            SourceId.entries.forEach { source ->
+            DISCOVER_SOURCES.forEach { source ->
                 allSection(
                     source = source,
                     section = state.section(source),

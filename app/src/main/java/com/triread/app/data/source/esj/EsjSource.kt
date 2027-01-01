@@ -8,6 +8,10 @@ import com.triread.app.domain.model.SourceFilters
 import com.triread.app.domain.model.SourceId
 import com.triread.app.domain.model.SourcePage
 import com.triread.app.domain.source.BookSource
+import com.triread.app.domain.source.CommentCapable
+import com.triread.app.domain.source.SourceCommentPage
+import java.util.Collections
+import java.util.LinkedHashMap
 import com.triread.app.domain.source.SourceError
 import com.triread.app.domain.source.SourceHealth
 import java.io.IOException
@@ -21,7 +25,7 @@ class EsjSource(
     private val client: OkHttpClient,
     private val baseUrl: String = DEFAULT_BASE_URL,
     private val rateLimiter: RateLimiter = RateLimiter(700L),
-) : BookSource {
+) : BookSource, CommentCapable {
     override val id: SourceId = SourceId.ESJ
 
     private val base: String = baseUrl.trimEnd('/')
@@ -125,6 +129,34 @@ class EsjSource(
     }
 
     private data class FetchedPage(val finalUrl: String, val body: String)
+
+
+    // 缓存最近 12 个章节解析出的完整评论列表（ESJ 评论内嵌在章节 HTML 中，翻页本地切片无需重复请求）。
+    private val commentCache = Collections.synchronizedMap(object : LinkedHashMap<String, List<com.triread.app.domain.source.SourceComment>>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, List<com.triread.app.domain.source.SourceComment>>?): Boolean = size > 12
+    })
+
+    override suspend fun comments(key: BookKey, chapterId: String?, page: Int): SourceCommentPage {
+        requireSource(key)
+        val cid = chapterId?.takeIf { it.isNotBlank() }
+            ?: throw SourceError.Unsupported("ESJ 评论需要指定章节")
+        val cacheKey = "${key.bookId}#$cid"
+        val all = commentCache[cacheKey] ?: run {
+            val fetched = getHtml("$base/forum/${key.bookId}/$cid.html", referer = "$base/detail/${key.bookId}.html")
+            val parsed = EsjParser.parseComments(fetched.body)
+            commentCache[cacheKey] = parsed
+            parsed
+        }
+        val size = 20
+        val from = (page.coerceAtLeast(0) * size).coerceAtMost(all.size)
+        val to = (from + size).coerceAtMost(all.size)
+        return SourceCommentPage(
+            items = all.subList(from, to),
+            page = page.coerceAtLeast(0),
+            total = all.size,
+            hasMore = to < all.size,
+        )
+    }
 
     companion object {
         const val DEFAULT_BASE_URL = "https://www.esjzone.one"

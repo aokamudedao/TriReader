@@ -44,13 +44,15 @@ class BookRepository(
                 )
             }
             fresh
-        } catch (e: SourceError) {
-            if (!forceRefresh && cached != null && e.isTransient) {
-                AppLog.w("BookRepo", "详情刷新失败，回退缓存 ${key.canonical}：${e.message}")
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            val se: SourceError = e as? SourceError ?: SourceError.ParseFailed(key.source)
+            AppLog.w("BookRepo", "详情加载失败 ${key.canonical}：${e.message}", e)
+            if (!forceRefresh && cached != null && (e !is SourceError || e.isTransient)) {
                 cached
             } else {
-                AppLog.w("BookRepo", "详情加载失败 ${key.canonical}：${e.message}")
-                throw e
+                throw se
             }
         }
     }
@@ -99,13 +101,15 @@ class ChapterRepository(
                 )
             }
             fresh
-        } catch (e: SourceError) {
-            if (!forceRefresh && cached != null && e.isTransient) {
-                AppLog.w("ChapterRepo", "章节刷新失败，回退缓存 ${key.canonical}#$chapterId：${e.message}")
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            val se: SourceError = e as? SourceError ?: SourceError.ParseFailed(key.source)
+            AppLog.w("ChapterRepo", "章节加载失败 ${key.canonical}#$chapterId：${e.message}", e)
+            if (!forceRefresh && cached != null && (e !is SourceError || e.isTransient)) {
                 cached
             } else {
-                AppLog.w("ChapterRepo", "章节加载失败 ${key.canonical}#$chapterId：${e.message}")
-                throw e
+                throw se
             }
         }
     }

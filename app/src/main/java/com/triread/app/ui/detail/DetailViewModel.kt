@@ -76,18 +76,21 @@ class DetailViewModel(
                 _state.update {
                     it.copy(detail = fresh, loading = false, refreshing = false, error = null, warning = null)
                 }
-            } catch (e: SourceError) {
-                com.triread.app.util.AppLog.w("Detail", "详情加载失败 ${key.canonical}：${e.message}")
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                val wrapped: SourceError = e as? SourceError ?: SourceError.Remote(-1, e.message ?: "加载失败，请稍后重试")
+                com.triread.app.util.AppLog.w("Detail", "详情加载失败 ${key.canonical}：${wrapped.message}", e)
                 _state.update { current ->
                     if (current.detail != null) {
                         current.copy(
                             loading = false,
                             refreshing = false,
-                            warning = if (forceRefresh) e.message else null,
+                            warning = if (forceRefresh) wrapped.message else null,
                             error = null,
                         )
                     } else {
-                        current.copy(loading = false, refreshing = false, error = e)
+                        current.copy(loading = false, refreshing = false, error = wrapped)
                     }
                 }
             }

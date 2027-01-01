@@ -52,6 +52,8 @@ fun SourceId.visual(): SourceVisual = when (this) {
     SourceId.ESJ -> SourceVisual.ESJ
     SourceId.WENKU8 -> SourceVisual.WENKU8
     SourceId.NOVELIA -> SourceVisual.NOVELIA
+    SourceId.LEGER -> SourceVisual.LEGER
+    SourceId.LOCAL -> SourceVisual.LOCAL
 }
 
 @Composable

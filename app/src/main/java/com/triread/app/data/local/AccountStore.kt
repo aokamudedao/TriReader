@@ -98,6 +98,8 @@ class AccountStore(context: Context) {
             SourceId.ESJ -> "esj"
             SourceId.WENKU8 -> "wenku8"
             SourceId.NOVELIA -> "novelia"
+            SourceId.LEGER -> "leger"
+            SourceId.LOCAL -> "local"
         }
 
     private companion object {

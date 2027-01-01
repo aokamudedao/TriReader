@@ -89,6 +89,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.zIndex
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -153,6 +155,7 @@ fun ReaderScreen(
 
     var barsVisible by rememberSaveable { mutableStateOf(true) }
     var showSettingsSheet by rememberSaveable { mutableStateOf(false) }
+    var showCommentsSheet by rememberSaveable { mutableStateOf(false) }
     var showTocSheet by rememberSaveable { mutableStateOf(false) }
     var showBookmarksSheet by rememberSaveable { mutableStateOf(false) }
     var menuOpen by remember { mutableStateOf(false) }
@@ -251,6 +254,7 @@ fun ReaderScreen(
                 onPrevChapterAtEnd = { viewModel.goPrev(atEnd = false) },
                 onNextChapter = viewModel::goNext,
                 onImageClick = { lightboxUrl = it },
+                onOpenComments = { showCommentsSheet = true },
                 modifier = Modifier.fillMaxSize(),
             )
         }
@@ -310,9 +314,20 @@ fun ReaderScreen(
                 onNext = viewModel::goNext,
                 onToc = { showTocSheet = true },
                 onSettings = { showSettingsSheet = true },
+                onComments = { showCommentsSheet = true },
                 modifier = Modifier.align(Alignment.BottomCenter),
             )
         }
+    }
+
+    if (showCommentsSheet) {
+        SourceCommentSheet(
+            bookKey = key,
+            chapterId = ui.chapterId,
+            sourceUrl = ui.detail?.sourceUrl,
+            palette = palette,
+            onDismiss = { showCommentsSheet = false },
+        )
     }
 
     if (showTocSheet) {
@@ -360,6 +375,8 @@ fun ReaderScreen(
                         translationEngine = next.translationEngine,
                         pageMode = next.pageMode,
                         pageTurnAnimation = next.pageTurnAnimation,
+                        prefetchNextChapter = next.prefetchNextChapter,
+                        prefetchCount = next.prefetchCount,
                     )
                 }
             },
@@ -387,6 +404,7 @@ private fun ScrollReader(
     onPrevChapterAtEnd: () -> Unit,
     onNextChapter: () -> Unit,
     onImageClick: (String) -> Unit,
+    onOpenComments: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val listState = rememberLazyListState()
@@ -461,7 +479,7 @@ private fun ScrollReader(
                 RenderEntryView(entry, settings, palette, onImageClick)
             }
             item(key = "chapter_end_${doc.chapterId}") {
-                ChapterEnd(ui = ui, palette = palette, onPrev = onPrevChapterAtEnd, onNext = onNextChapter)
+                ChapterEnd(ui = ui, palette = palette, onOpenComments = onOpenComments)
             }
         }
     }
@@ -515,7 +533,7 @@ private fun PagedReader(
             return@BoxWithConstraints
         }
         val contentCount = chapter.pages.size
-        val pagerState = rememberPagerState(initialPage = 0) { contentCount + 1 }
+        val pagerState = rememberPagerState(initialPage = 0) { contentCount.coerceAtLeast(1) }
         val initialBlock = remember(ui.navSeq) { initialBlockProvider() }
         val coroutineScope = rememberCoroutineScope()
         val currentPrev by rememberUpdatedState(onPrevChapterAtEnd)
@@ -528,7 +546,7 @@ private fun PagedReader(
                 initialBlock > 0 -> chapter.pageForEntry(initialBlock)
                 else -> 0
             }
-            pagerState.scrollToPage(target.coerceIn(0, contentCount))
+            pagerState.scrollToPage(target.coerceIn(0, (contentCount - 1).coerceAtLeast(0)))
         }
 
         val currentPage = pagerState.currentPage
@@ -536,7 +554,7 @@ private fun PagedReader(
             val contentIndex = currentPage.coerceIn(0, (contentCount - 1).coerceAtLeast(0))
             val entry = chapter.pages.getOrNull(contentIndex)?.items?.firstOrNull()?.entryIndex ?: 0
             onBlockVisible(entry)
-            val fraction = if (currentPage >= contentCount) {
+            val fraction = if (currentPage >= contentCount - 1) {
                 1f
             } else {
                 ((contentIndex + 0.5f) / contentCount.coerceAtLeast(1)).coerceIn(0f, 1f)
@@ -545,7 +563,35 @@ private fun PagedReader(
             if (fraction >= 0.6f) onFraction(fraction)
         }
 
-        Box(Modifier.fillMaxSize()) {
+        val overscrollState = remember { floatArrayOf(0f, 0f) } // [0]=累积偏移 [1]=本帧时间戳标记冷却
+        val canGoNextState by rememberUpdatedState(ui.canNext && !ui.loading)
+        val goNextState by rememberUpdatedState(onNextChapter)
+        val contentCountState by rememberUpdatedState(contentCount)
+        LaunchedEffect(ui.navSeq, ui.chapterId) { overscrollState[0] = 0f }
+        val chapterSwitchConnection = remember {
+            object : NestedScrollConnection {
+                override fun onPostScroll(consumed: Offset, available: Offset, source: androidx.compose.ui.input.nestedscroll.NestedScrollSource): Offset {
+                    // available.x < 0 表示用户在最后一页继续向左拖动期望翻下一页且 Pager 已到边界无法消费
+                    val lastPage = pagerState.currentPage >= contentCountState - 1
+                    if (!lastPage || !canGoNextState) {
+                        overscrollState[0] = 0f
+                        return Offset.Zero
+                    }
+                    if (available.x < -0.5f) {
+                        overscrollState[0] += -available.x
+                        if (overscrollState[0] > 240f) {
+                            overscrollState[0] = -200f // 防止同一轮滑动重复触发
+                            goNextState()
+                            return available
+                        }
+                    } else if (available.x > 0.5f) {
+                        overscrollState[0] = (overscrollState[0] + available.x).coerceAtMost(0f)
+                    }
+                    return Offset.Zero
+                }
+            }
+        }
+        Box(Modifier.fillMaxSize().nestedScroll(chapterSwitchConnection)) {
             HorizontalPager(
                 state = pagerState,
                 modifier = Modifier
@@ -553,7 +599,7 @@ private fun PagedReader(
                     .pointerInput(Unit) {
                         detectTapGestures { offset ->
                             val width = size.width
-                            val pagesNow = pagerState.pageCount - 1
+                            val pagesNow = contentCount - 1
                             val page = pagerState.currentPage
                             when {
                                 offset.x < width * 0.28f -> {
@@ -573,7 +619,7 @@ private fun PagedReader(
                                             if (settings.pageTurnAnimation == PageTurnAnimation.NONE) pagerState.scrollToPage(page + 1)
                                             else pagerState.animateScrollToPage(page + 1)
                                         }
-                                    } else {
+                                    } else if (ui.canNext && !ui.loading) {
                                         currentNext()
                                     }
                                 }
@@ -616,7 +662,7 @@ private fun PagedReader(
                         .padding(horizontal = hPad)
                         .padding(top = topInset + vPad, bottom = bottomInset + vPad),
                 ) {
-                    if (pageIndex < contentCount) {
+                    run {
                         val page = chapter.pages[pageIndex]
                         val single = page.items.singleOrNull()
                         if (single is PageItem.Image) {
@@ -660,14 +706,6 @@ private fun PagedReader(
                                 }
                             }
                         }
-                    } else {
-                        ChapterEndPage(
-                            ui = ui,
-                            palette = palette,
-                            onPrev = onPrevChapterAtEnd,
-                            onNext = onNextChapter,
-                            modifier = Modifier.fillMaxSize(),
-                        )
                     }
                 }
             }
@@ -817,111 +855,39 @@ private fun BodyText(
 private fun ChapterEnd(
     ui: ReaderUiState,
     palette: ReaderPalette,
-    onPrev: () -> Unit,
-    onNext: () -> Unit,
+    onOpenComments: () -> Unit = {},
 ) {
-    val chapters = ui.detail?.chapters.orEmpty()
-    val nextTitle = chapters.getOrNull(ui.chapterIndex + 1)?.title
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = 16.dp, bottom = 8.dp),
+            .padding(top = 18.dp, bottom = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         HorizontalDivider(thickness = 0.5.dp, color = palette.divider)
-        Spacer(Modifier.height(18.dp))
+        Spacer(Modifier.height(16.dp))
         Text("本章完", style = MaterialTheme.typography.labelMedium, color = palette.secondaryText)
-        Spacer(Modifier.height(12.dp))
-        if (ui.canNext) {
-            Button(
-                onClick = onNext,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(48.dp),
-                shape = RoundedCornerShape(14.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = palette.accent, contentColor = palette.background),
-            ) {
-                Text(
-                    text = if (nextTitle != null) "下一章：$nextTitle" else "下一章",
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        } else {
+        if (ui.keySourceSupportsComments()) {
+            Spacer(Modifier.height(12.dp))
             Surface(
+                onClick = onOpenComments,
                 shape = RoundedCornerShape(14.dp),
                 color = palette.surface,
                 border = BorderStroke(1.dp, palette.divider),
             ) {
                 Text(
-                    text = "已读到最后一章 · 感谢阅读",
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = palette.secondaryText,
+                    text = "查看本章源站讨论",
+                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = palette.accent,
                 )
             }
         }
-        if (ui.canPrev) {
-            Spacer(Modifier.height(6.dp))
-            TextButton(onClick = onPrev) { Text("返回上一章", color = palette.accent) }
-        }
+        Spacer(Modifier.height(12.dp))
     }
 }
 
-@Composable
-private fun ChapterEndPage(
-    ui: ReaderUiState,
-    palette: ReaderPalette,
-    onPrev: () -> Unit,
-    onNext: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Column(
-        modifier = modifier,
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
-    ) {
-        Text("本章完", style = MaterialTheme.typography.labelMedium, color = palette.secondaryText)
-        Spacer(Modifier.height(16.dp))
-        val chapters = ui.detail?.chapters.orEmpty()
-        val nextTitle = chapters.getOrNull(ui.chapterIndex + 1)?.title
-        if (ui.canNext) {
-            Button(
-                onClick = onNext,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(48.dp),
-                shape = RoundedCornerShape(14.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = palette.accent, contentColor = palette.background),
-            ) {
-                Text(
-                    text = if (nextTitle != null) "下一章：$nextTitle" else "下一章",
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        } else {
-            Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = palette.surface,
-                border = BorderStroke(1.dp, palette.divider),
-            ) {
-                Text(
-                    text = "已读到最后一章 · 感谢阅读",
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = palette.secondaryText,
-                )
-            }
-        }
-        if (ui.canPrev) {
-            Spacer(Modifier.height(8.dp))
-            TextButton(onClick = onPrev) { Text("上一章", color = palette.accent) }
-        }
-    }
-}
+private fun ReaderUiState.keySourceSupportsComments(): Boolean =
+    document?.key?.source?.let { it != SourceId.LOCAL } == true
 
 @Composable
 private fun ReaderTopBar(
@@ -1022,6 +988,7 @@ private fun ReaderBottomBar(
     onNext: () -> Unit,
     onToc: () -> Unit,
     onSettings: () -> Unit,
+    onComments: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     Surface(
@@ -1064,6 +1031,7 @@ private fun ReaderBottomBar(
             ) {
                 BarAction("上一章", enabled = ui.canPrev && !ui.loading, palette = palette, onClick = onPrev)
                 BarAction("目录", enabled = true, palette = palette, onClick = onToc)
+                BarAction("评论", enabled = ui.keySourceSupportsComments() && !ui.loading, palette = palette, onClick = onComments)
                 BarAction("下一章", enabled = ui.canNext && !ui.loading, palette = palette, onClick = onNext)
                 BarAction("排版 Aa", enabled = true, palette = palette, onClick = onSettings)
             }
@@ -1083,7 +1051,7 @@ private fun BarAction(
         modifier = Modifier
             .clip(RoundedCornerShape(10.dp))
             .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 9.dp),
+            .padding(horizontal = 9.dp, vertical = 9.dp),
         style = MaterialTheme.typography.labelLarge,
         color = if (enabled) palette.text else palette.secondaryText.copy(alpha = 0.4f),
         maxLines = 1,
@@ -1190,7 +1158,7 @@ private fun TocSheet(
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(12.dp))
                     .background(palette.background)
-                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                    .padding(horizontal = 9.dp, vertical = 9.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(Icons.Outlined.Search, contentDescription = null, tint = palette.secondaryText, modifier = Modifier.size(18.dp))

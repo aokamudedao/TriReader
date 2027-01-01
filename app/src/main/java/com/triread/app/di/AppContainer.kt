@@ -63,6 +63,7 @@ class AppContainer(val application: Application) {
             esjCookieJar = esjSession.cookieJar,
             noveliaCookieJar = noveliaCookieJar,
             noveliaToken = { accountStore.token(SourceId.NOVELIA) },
+            legerToken = { accountStore.token(SourceId.LEGER) },
             noveliaTokenRefresher = { failed -> noveliaAuth.refreshSync(failed) },
         )
 
@@ -93,12 +94,33 @@ class AppContainer(val application: Application) {
 
     val settingsStore: ReaderSettingsStore by lazy { ReaderSettingsStore(application, json) }
 
+    val localBookStore: com.triread.app.data.local.LocalBookStore by lazy {
+        com.triread.app.data.local.LocalBookStore(application, json)
+    }
+
+    val localBookSource: com.triread.app.data.source.local.LocalBookSource by lazy {
+        com.triread.app.data.source.local.LocalBookSource(localBookStore)
+    }
+
+    val localBookImporter: com.triread.app.data.local.LocalBookImporter by lazy {
+        com.triread.app.data.local.LocalBookImporter(application, localBookStore)
+    }
+
+    val legerSource: com.triread.app.data.source.novalpie.NovalpieSource by lazy {
+        com.triread.app.data.source.novalpie.NovalpieSource(
+            client = httpClients.leger(),
+            tokenProvider = { accountStore.token(SourceId.LEGER) },
+        )
+    }
+
     val sources: SourceRegistry by lazy {
         SourceRegistry(
             linkedMapOf(
                 SourceId.ESJ to EsjSource(httpClients.esj()),
                 SourceId.WENKU8 to Wenku8Source(httpClients.wenku8Wap()),
                 SourceId.NOVELIA to NoveliaSource(httpClients.novelia()),
+                SourceId.LEGER to legerSource,
+                SourceId.LOCAL to localBookSource,
             ),
         )
     }

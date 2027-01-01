@@ -1,5 +1,7 @@
 package com.triread.app.ui.shelf
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -41,6 +43,7 @@ import androidx.compose.material.icons.outlined.CloudDownload
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.UploadFile
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.ViewAgenda
 import androidx.compose.material3.AlertDialog
@@ -102,9 +105,11 @@ import kotlinx.coroutines.launch
 
 private val sourceOptions: List<Pair<SourceId?, String>> = listOf(
     null to "全部",
+    SourceId.LOCAL to "本地",
     SourceId.ESJ to "ESJ",
     SourceId.WENKU8 to "文库8",
     SourceId.NOVELIA to "绿站",
+    SourceId.LEGER to "韩轻",
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -148,6 +153,9 @@ fun ShelfScreen(
     var menuBook by remember { mutableStateOf<ShelfBook?>(null) }
     var pendingRemove by remember { mutableStateOf<ShelfBook?>(null) }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isNotEmpty()) viewModel.importLocalFiles(uris)
+    }
 
     LazyVerticalGrid(
         columns = GridCells.Fixed(if (ui.viewMode == ShelfViewMode.GRID) 3 else 1),
@@ -161,9 +169,28 @@ fun ShelfScreen(
             EditorialHeader(
                 overline = "TriReader / Reading Archive",
                 title = "我的书架 (${books.size})",
-                subtitle = "三个书源，一处续读",
+                subtitle = "四源聚合与本地共读，一处续读",
                 trailing = {
                     Row(verticalAlignment = Alignment.CenterVertically) {
+                        Surface(
+                            modifier = Modifier
+                                .size(42.dp)
+                                .clip(CircleShape)
+                                .clickable(enabled = !ui.importing) { importLauncher.launch(arrayOf("*/*")) },
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Outlined.UploadFile,
+                                    contentDescription = "导入本地文件",
+                                    modifier = Modifier.size(20.dp),
+                                    tint = MaterialTheme.colorScheme.primary,
+                                )
+                            }
+                        }
+                        Spacer(Modifier.width(8.dp))
                         Surface(
                             modifier = Modifier
                                 .size(42.dp)
@@ -262,6 +289,31 @@ fun ShelfScreen(
                 GuideCard(onDiscoverClick = onDiscoverClick)
             } else {
                 ContinueCard(book = continueBook, onContinue = { onContinue(continueBook) })
+            }
+        }
+
+        if (ui.importing || ui.importMessage != null) {
+            item(key = "import_status", span = { GridItemSpan(maxLineSpan) }) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                ) {
+                    Row(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                text = ui.importMessage.orEmpty(),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            )
+                        }
+                        if (!ui.importing) {
+                            TextButton(onClick = viewModel::dismissImportMessage, contentPadding = PaddingValues(horizontal = 6.dp)) {
+                                Text("关闭", style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
+                    }
+                }
             }
         }
 

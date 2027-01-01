@@ -9,6 +9,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.triread.app.di.AppContainer
 import com.triread.app.domain.model.BookSummary
 import com.triread.app.domain.model.SourceFilters
+import com.triread.app.domain.model.REMOTE_DIAGNOSTIC_SOURCES
 import com.triread.app.domain.model.SourceId
 import com.triread.app.domain.source.SourceError
 import kotlinx.coroutines.CancellationException
@@ -60,7 +61,7 @@ class SourceDiagnosticsViewModel(private val container: AppContainer) : ViewMode
     }
 
     fun runAll() {
-        SourceId.entries.forEach(::run)
+        REMOTE_DIAGNOSTIC_SOURCES.forEach(::run)
     }
 
     fun run(source: SourceId) {
@@ -144,6 +145,14 @@ class SourceDiagnosticsViewModel(private val container: AppContainer) : ViewMode
         when (source) {
             SourceId.ESJ -> diagnoseEsj(bookSource, ::step)
             SourceId.WENKU8 -> diagnoseWenku8(bookSource, ::step)
+            SourceId.LEGER -> {
+                step("韩轻搜索接口连通") {
+                    val health = bookSource.checkConnection()
+                    if (!health.ok) throw com.triread.app.domain.source.SourceError.Remote(0, health.message)
+                    health.message
+                }
+            }
+            SourceId.LOCAL -> Unit
             SourceId.NOVELIA -> {
                 container.noveliaBridgeReset()
                 diagnoseNovelia(bookSource, ::step)

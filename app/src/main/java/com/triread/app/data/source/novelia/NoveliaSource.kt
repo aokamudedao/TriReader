@@ -15,6 +15,9 @@ import com.triread.app.domain.model.SourceId
 import com.triread.app.domain.model.SourcePage
 import com.triread.app.domain.model.TranslationEngine
 import com.triread.app.domain.source.BookSource
+import com.triread.app.domain.source.CommentCapable
+import com.triread.app.domain.source.SourceComment
+import com.triread.app.domain.source.SourceCommentPage
 import com.triread.app.domain.source.SourceError
 import com.triread.app.domain.source.SourceHealth
 import java.io.IOException
@@ -22,7 +25,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.DeserializationStrategy
 import kotlinx.serialization.SerializationException
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.encodeToString
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
@@ -38,7 +45,7 @@ class NoveliaSource(
         explicitNulls = false
         isLenient = true
     },
-) : BookSource {
+) : BookSource, CommentCapable {
     override val id: SourceId = SourceId.NOVELIA
 
     private val apiBase: String = baseUrl.trimEnd('/') + "/"
@@ -335,6 +342,91 @@ class NoveliaSource(
         } else {
             Block.Text(text)
         }
+    }
+
+
+    private val commentJson = Json { ignoreUnknownKeys = true; coerceInputValues = true; explicitNulls = false }
+
+    @Serializable
+    private data class ForumPageDto(val total: Long = 0, val items: List<ForumCommentDto> = emptyList())
+
+    @Serializable
+    private data class ForumCommentDto(
+        val id: Long,
+        val rootId: Long? = null,
+        val content: String = "",
+        val authorUsername: String = "",
+        val createdAt: String = "",
+        val replyCount: Long? = null,
+        val replies: ForumPageDto? = null,
+    )
+
+    @Serializable
+    private data class ForumInput(val content: String, val rootId: Long? = null)
+
+    override val canPostComments: Boolean get() = true
+
+    private fun commentPath(key: BookKey): String {
+        val provider = key.provider?.takeIf { it.isNotBlank() } ?: "syosetu"
+        val subjectKey = java.net.URLEncoder.encode("web-$provider-${key.bookId}", "UTF-8").replace("+", "%20")
+        return "external/comment/novel/$subjectKey"
+    }
+
+    private fun toSourceComment(dto: ForumCommentDto): SourceComment {
+        val sub = dto.replies?.items.orEmpty().map(::toSourceComment)
+        return SourceComment(
+            id = "nv_${dto.id}",
+            author = dto.authorUsername.ifBlank { "读者" },
+            content = dto.content.trim(),
+            createdAt = dto.createdAt.take(19).replace('T', ' '),
+            replyCount = (dto.replyCount ?: sub.size.toLong()).toInt(),
+            replies = sub,
+        )
+    }
+
+    override suspend fun comments(key: BookKey, chapterId: String?, page: Int): SourceCommentPage {
+        requireSource(key)
+        val raw = getRaw(commentPath(key), listOf("page" to (page.coerceAtLeast(0) + 1).toString(), "page_size" to "20"))
+        val parsed = runCatching { commentJson.decodeFromString(ForumPageDto.serializer(), raw) }.getOrElse {
+            throw SourceError.ParseFailed(SourceId.NOVELIA)
+        }
+        val items = parsed.items.filter { it.content.isNotBlank() }.map(::toSourceComment)
+        return SourceCommentPage(
+            items = items,
+            page = page.coerceAtLeast(0),
+            total = parsed.total.toInt(),
+            hasMore = (page.coerceAtLeast(0) + 1) * 20 < parsed.total.toInt(),
+        )
+    }
+
+    override suspend fun postComment(key: BookKey, chapterId: String?, content: String, rootId: String?): Boolean {
+        requireSource(key)
+        val trimmed = content.trim()
+        if (trimmed.isEmpty()) throw SourceError.Unsupported("评论内容不能为空")
+        val bodyStr = commentJson.encodeToString(ForumInput(trimmed, rootId?.toLongOrNull()))
+        val url = buildUrl(commentPath(key), emptyList())
+        val responseBody = withContext(Dispatchers.IO) {
+            rateLimiter.acquire()
+            val request = Request.Builder()
+                .url(url)
+                .header("Content-Type", "application/json; charset=utf-8")
+                .post(bodyStr.toRequestBody("application/json; charset=utf-8".toMediaType()))
+                .build()
+            try {
+                client.newCall(request).execute().use { resp ->
+                    val text = resp.body?.string().orEmpty()
+                    if (!resp.isSuccessful) {
+                        throw httpError(resp.code, text)
+                    }
+                    true
+                }
+            } catch (e: SourceError) {
+                throw e
+            } catch (e: IOException) {
+                throw SourceError.Network(e)
+            }
+        }
+        return responseBody
     }
 
     companion object {

@@ -55,6 +55,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.triread.app.TriReaderApp
 import com.triread.app.data.local.SourceAccount
+import com.triread.app.domain.model.ACCOUNT_SOURCES
 import com.triread.app.domain.model.SourceId
 import com.triread.app.ui.components.EditorialHeader
 import com.triread.app.ui.components.EditorialSectionHeader
@@ -74,12 +75,16 @@ private fun sourceTitle(source: SourceId): String = when (source) {
     SourceId.ESJ -> "ESJ Zone"
     SourceId.WENKU8 -> "轻小说文库 Wenku8"
     SourceId.NOVELIA -> "绿站 Novelia"
+    SourceId.LEGER -> "韩轻站 Leger（Novalpie）"
+    SourceId.LOCAL -> "本地文件"
 }
 
 private fun sourceHint(source: SourceId, loggedIn: Boolean): String = when (source) {
     SourceId.ESJ -> if (loggedIn) "已登录 · 受限作品可带账号访问" else "未登录 · 网页登录后自动复用 Cookie"
     SourceId.WENKU8 -> if (loggedIn) "已登录 · 可读取账号权限章节" else "未登录 · 也可完成人机验证后阅读公开章节"
     SourceId.NOVELIA -> if (loggedIn) "已登录 · 接口请求携带 Bearer 令牌" else "未登录 · 账号密码登录后保存令牌"
+    SourceId.LEGER -> if (loggedIn) "已登录 · 韩轻正文解密与权限访问" else "未登录 · 网页登录自动提取凭证（或手动粘贴 Token）"
+    SourceId.LOCAL -> "无需登录"
 }
 
 @Composable
@@ -95,7 +100,7 @@ fun SettingsScreen(
 ) {
     val app = LocalContext.current.applicationContext as TriReaderApp
     val accounts by app.container.accountStore.accounts.collectAsStateWithLifecycle()
-    val loginCount = SourceId.entries.count { accounts[it]?.loggedIn == true }
+    val loginCount = ACCOUNT_SOURCES.count { accounts[it]?.loggedIn == true }
     val settings by app.container.settingsStore.settings.collectAsStateWithLifecycle(initialValue = ReaderSettings())
     val scope = rememberCoroutineScope()
 
@@ -266,13 +271,13 @@ fun SettingsScreen(
         EditorialSectionHeader(index = "02", title = "书源账号", overline = "02 / SOURCE ACCOUNTS")
         Spacer(Modifier.height(10.dp))
         GlassCard(contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 4.dp)) {
-            SourceId.entries.forEachIndexed { index, source ->
+            ACCOUNT_SOURCES.forEachIndexed { index, source ->
                 AccountRow(
                     source = source,
                     account = accounts[source] ?: SourceAccount(source),
                     onClick = { onOpenLogin(source) },
                 )
-                if (index != SourceId.entries.lastIndex) {
+                if (index != ACCOUNT_SOURCES.lastIndex) {
                     HorizontalDivider(
                         modifier = Modifier.padding(horizontal = 16.dp),
                         thickness = 0.5.dp,
@@ -373,7 +378,7 @@ private fun ProfileCard(loginCount: Int) {
             }
             Spacer(Modifier.width(8.dp))
             MilestonePill(
-                text = if (loginCount > 0) "已登录 $loginCount / ${SourceId.entries.size}" else "本地模式",
+                text = if (loginCount > 0) "已登录 $loginCount / ${ACCOUNT_SOURCES.size}" else "本地模式",
                 containerColor = MaterialTheme.colorScheme.primaryContainer,
                 contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
             )

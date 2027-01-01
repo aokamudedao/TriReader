@@ -8,7 +8,18 @@ enum class SourceId(val displayName: String) {
     ESJ("ESJ"),
     WENKU8("文库8"),
     NOVELIA("绿站"),
+    LEGER("韩轻"),
+    LOCAL("本地"),
 }
+
+/** 参与发现页搜索与榜单的远程书源（本地导入文件书源不参与发现页远程拉取）。 */
+val DISCOVER_SOURCES: List<SourceId> = listOf(SourceId.ESJ, SourceId.WENKU8, SourceId.NOVELIA, SourceId.LEGER)
+
+/** 拥有账号登录能力的书源（「我的 → 书源账号」展示用，本地书源无需账号）。 */
+val ACCOUNT_SOURCES: List<SourceId> = listOf(SourceId.ESJ, SourceId.WENKU8, SourceId.NOVELIA, SourceId.LEGER)
+
+/** 支持远程连接诊断的书源。 */
+val REMOTE_DIAGNOSTIC_SOURCES: List<SourceId> = ACCOUNT_SOURCES
 
 /**
  * Stable identity of a book across sources.
@@ -25,6 +36,8 @@ data class BookKey(
             SourceId.ESJ -> "esj:$bookId"
             SourceId.WENKU8 -> "wenku8:$bookId"
             SourceId.NOVELIA -> "novelia:${provider.orEmpty()}/$bookId"
+            SourceId.LEGER -> "leger:$bookId"
+            SourceId.LOCAL -> "local:$bookId"
         }
 
     companion object {
@@ -47,6 +60,8 @@ data class BookKey(
                     if (provider.isEmpty() || novelId.isEmpty()) null else BookKey.novelia(provider, novelId)
                 }
 
+                "leger" -> BookKey(SourceId.LEGER, rest)
+                "local" -> BookKey(SourceId.LOCAL, rest)
                 else -> null
             }
         }

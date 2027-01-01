@@ -2,6 +2,7 @@ package com.triread.app.domain.repository
 
 import com.triread.app.domain.model.BookSummary
 import com.triread.app.domain.model.SourceFilters
+import com.triread.app.domain.model.DISCOVER_SOURCES
 import com.triread.app.domain.model.SourceId
 import com.triread.app.domain.source.SourceError
 import com.triread.app.domain.source.SourceHealth
@@ -46,7 +47,7 @@ class CatalogRepository(private val registry: SourceRegistry) {
         query: String,
         filters: SourceFilters = SourceFilters(),
         hideAdult: Boolean = true,
-        sources: List<SourceId> = SourceId.entries,
+        sources: List<SourceId> = DISCOVER_SOURCES,
     ): Map<SourceId, CatalogResult> = coroutineScope {
         sources.map { source ->
             async { source to search(source, query, 0, filters, hideAdult) }
@@ -56,7 +57,7 @@ class CatalogRepository(private val registry: SourceRegistry) {
     suspend fun browseMany(
         filters: SourceFilters = SourceFilters(),
         hideAdult: Boolean = true,
-        sources: List<SourceId> = SourceId.entries,
+        sources: List<SourceId> = DISCOVER_SOURCES,
     ): Map<SourceId, CatalogResult> = coroutineScope {
         sources.map { source ->
             async { source to browse(source, 0, filters, hideAdult) }

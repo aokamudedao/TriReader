@@ -8,6 +8,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.triread.app.di.AppContainer
 import com.triread.app.domain.model.BookSummary
 import com.triread.app.domain.model.SourceFilters
+import com.triread.app.domain.model.DISCOVER_SOURCES
 import com.triread.app.domain.model.SourceId
 import com.triread.app.domain.repository.CatalogRepository
 import com.triread.app.domain.repository.CatalogResult
@@ -157,7 +158,7 @@ class DiscoverViewModel(
     }
 
     private fun reloadAll() {
-        val targets = _state.value.tab?.let { listOf(it) } ?: SourceId.entries.toList()
+        val targets = _state.value.tab?.let { listOf(it) } ?: DISCOVER_SOURCES
         targets.forEach { loadSection(it, reset = true) }
     }
 

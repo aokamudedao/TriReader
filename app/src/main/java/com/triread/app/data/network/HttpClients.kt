@@ -23,6 +23,7 @@ class HttpClientFactory(
     private val esjCookieJar: CookieJar? = null,
     private val noveliaCookieJar: CookieJar? = null,
     private val noveliaToken: () -> String? = { null },
+    private val legerToken: () -> String? = { null },
     private val noveliaTokenRefresher: (failedToken: String) -> String? = { null },
 ) {
     val noveliaBridge = NoveliaBridgeInterceptor()
@@ -83,6 +84,29 @@ class HttpClientFactory(
             response
         }
         .addInterceptor(noveliaBridge)
+        .build()
+
+
+    /**
+     * 韩轻站（Novalpie）专用客户端：固定 Chrome UA、注入 Bearer Token。
+     * 注意：不注入 WebView 的 cf_clearance Cookie——它绑定浏览器 TLS 指纹，混用到 OkHttp 反而会触发 Cloudflare 403。
+     */
+    fun leger(): OkHttpClient = OkHttpClient.Builder()
+        .connectTimeout(20, TimeUnit.SECONDS)
+        .readTimeout(30, TimeUnit.SECONDS)
+        .writeTimeout(20, TimeUnit.SECONDS)
+        .callTimeout(45, TimeUnit.SECONDS)
+        .retryOnConnectionFailure(true)
+        .cookieJar(CookieJar.NO_COOKIES)
+        .addInterceptor { chain ->
+            val original = chain.request()
+            val builder = original.newBuilder()
+                .header("User-Agent", com.triread.app.data.source.novalpie.NovalpieCrypto.USER_AGENT)
+                .header("Accept", "application/json")
+            val token = legerToken()?.takeIf { it.isNotBlank() }
+            if (token != null) builder.header("Authorization", "Bearer $token")
+            chain.proceed(builder.build())
+        }
         .build()
 
     fun wenku8Wap(): OkHttpClient = root.newBuilder()

@@ -1,5 +1,7 @@
 package com.triread.app.data.source.esj
 
+import com.triread.app.domain.source.SourceComment
+
 import com.triread.app.domain.model.Block
 import com.triread.app.domain.model.BookDetail
 import com.triread.app.domain.model.BookKey
@@ -315,5 +317,27 @@ object EsjParser {
 
             else -> baseUrl.trimEnd('/') + "/" + value.trimStart('/')
         }
+    }
+
+    /** 解析 ESJ 章节页内嵌的源站评论区（div.comment，前端 bootpag 分页故全部内嵌在 HTML 中）。 */
+    fun parseComments(html: String): List<SourceComment> {
+        val doc = Jsoup.parse(html)
+        return doc.select("section#comments div.comment").mapNotNull { node ->
+            val content = node.selectFirst("p.comment-text")?.text()?.trim().orEmpty()
+            if (content.isEmpty()) return@mapNotNull null
+            val rawId = node.id().removePrefix("comment-")
+            val author = node.selectFirst(".comment-title")?.text()?.trim()?.ifEmpty { "匿名用户" } ?: "匿名用户"
+            val floor = node.selectFirst(".comment-floor")?.text()?.trim()?.takeIf { it.isNotEmpty() }
+            val date = node.select(".comment-meta")
+                .firstOrNull { !it.hasClass("comment-floor") }
+                ?.text()?.trim().orEmpty()
+            SourceComment(
+                id = if (rawId.isNotEmpty()) "esj_$rawId" else "esj_${author}_${content.hashCode()}",
+                author = author,
+                content = content,
+                createdAt = date,
+                floor = floor,
+            )
+        }.distinctBy { it.id }
     }
 }

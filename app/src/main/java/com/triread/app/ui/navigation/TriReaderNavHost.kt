@@ -37,6 +37,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -66,6 +67,7 @@ import com.triread.app.ui.settings.SettingsScreen
 import com.triread.app.ui.settings.StorageScreen
 import com.triread.app.ui.settings.TroubleshootingScreen
 import com.triread.app.ui.account.AccountWebScreen
+import com.triread.app.ui.account.LegerLoginScreen
 import com.triread.app.ui.account.NoveliaLoginScreen
 import com.triread.app.ui.shelf.ShelfScreen
 import com.triread.app.ui.shelf.CloudImportScreen
@@ -106,6 +108,8 @@ object Routes {
     const val WENKU8_VERIFY = "wenku8_verify"
     const val ESJ_LOGIN = "esj_login"
     const val NOVELIA_LOGIN = "novelia_login"
+    const val LEGER_LOGIN = "leger_login"
+    const val LOCAL_IMPORT_HINT = "local_import_hint"
     const val BOOK = "book?key={key}"
     const val READER = "reader?key={key}&chapter={chapter}"
 
@@ -118,6 +122,8 @@ object Routes {
         com.triread.app.domain.model.SourceId.ESJ -> ESJ_LOGIN
         com.triread.app.domain.model.SourceId.WENKU8 -> WENKU8_VERIFY
         com.triread.app.domain.model.SourceId.NOVELIA -> NOVELIA_LOGIN
+        com.triread.app.domain.model.SourceId.LEGER -> LEGER_LOGIN
+        com.triread.app.domain.model.SourceId.LOCAL -> LOCAL_IMPORT_HINT
     }
 }
 
@@ -172,7 +178,16 @@ fun TriReaderNavHost(navTransition: NavTransitionMode = NavTransitionMode.SLIDE)
     // 避免每次切换都销毁 ViewModel、重发网络请求或重建 3D 书架。
     // 使用可保存枚举名的状态，进程重建后仍能恢复所在标签。
     var selectedTabName by rememberSaveable { mutableStateOf(MainTab.SHELF.name) }
-    val activeTab = MainTab.entries.firstOrNull { it.name == selectedTabName } ?: MainTab.SHELF
+    val mainPagerState = androidx.compose.foundation.pager.rememberPagerState(
+        initialPage = (MainTab.entries.indexOfFirst { it.name == selectedTabName }.takeIf { it >= 0 } ?: MainTab.SHELF.ordinal),
+        pageCount = { MainTab.entries.size },
+    )
+    val coroutineScope = androidx.compose.runtime.rememberCoroutineScope()
+    val activeTab = MainTab.entries.getOrElse(mainPagerState.currentPage) { MainTab.SHELF }
+    fun selectMainTab(tab: MainTab) {
+        selectedTabName = tab.name
+        coroutineScope.launch { mainPagerState.scrollToPage(tab.ordinal) }
+    }
 
     MilkyBackground {
         Scaffold(
@@ -181,7 +196,7 @@ fun TriReaderNavHost(navTransition: NavTransitionMode = NavTransitionMode.SLIDE)
                 if (showBottomBar) {
                     GlassBottomBar(
                         currentRoute = activeTab.route,
-                        onTabClick = { tab -> selectedTabName = tab.name },
+                        onTabClick = { tab -> selectMainTab(tab) },
                     )
                 }
             },
@@ -197,39 +212,24 @@ fun TriReaderNavHost(navTransition: NavTransitionMode = NavTransitionMode.SLIDE)
                 composable(Routes.MAIN) {
                     // 在发现/本地/我的标签按系统返回先回到书架，再按一次才退出，避免误触直接退到桌面。
                     androidx.activity.compose.BackHandler(enabled = activeTab != MainTab.SHELF) {
-                        selectedTabName = MainTab.SHELF.name
+                        selectMainTab(MainTab.SHELF)
                     }
-                    val pagerState = rememberPagerState(
-                        initialPage = MainTab.SHELF.ordinal,
-                        pageCount = { MainTab.entries.size },
-                    )
-                    LaunchedEffect(activeTab, perfConfig.keepAliveTabs) {
-                        if (pagerState.currentPage != activeTab.ordinal) {
-                            pagerState.scrollToPage(activeTab.ordinal)
-                        }
-                    }
-                    // 仅对切入页做极短透明度渐入（无位移双页叠加），流畅模式下完全关闭离屏层。
-                    val tabAlpha = remember { androidx.compose.animation.core.Animatable(1f) }
-                    LaunchedEffect(activeTab, perfConfig.quickTabFade) {
-                        if (perfConfig.quickTabFade) {
-                            tabAlpha.snapTo(0.55f)
-                            tabAlpha.animateTo(1f, tween(135, easing = androidx.compose.animation.core.LinearOutSlowInEasing))
-                        } else {
-                            tabAlpha.snapTo(1f)
+                    LaunchedEffect(selectedTabName) {
+                        val target = MainTab.entries.firstOrNull { it.name == selectedTabName }?.ordinal ?: return@LaunchedEffect
+                        if (mainPagerState.currentPage != target && !mainPagerState.isScrollInProgress) {
+                            mainPagerState.scrollToPage(target)
                         }
                     }
 
+                    // 注意：不在整个 Pager 外层套 alpha graphicsLayer——那会把四页全屏内容光栅化到离屏图层导致切标签掉帧。
                     HorizontalPager(
-                        state = pagerState,
+                        state = mainPagerState,
                         userScrollEnabled = false,
                         beyondViewportPageCount = if (perfConfig.keepAliveTabs) MainTab.entries.size - 1 else 0,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .graphicsLayer { alpha = tabAlpha.value },
+                        modifier = Modifier.fillMaxSize(),
                     ) { page ->
                         val tab = MainTab.entries[page]
-                        // 非常驻模式下仅保留当前标签页的组合；常驻模式下四页全部保活。
-                        val isCurrent = page == pagerState.currentPage
+                        val isCurrent = page == mainPagerState.currentPage
                         if (perfConfig.keepAliveTabs || isCurrent) {
                             when (tab) {
                                 MainTab.DISCOVER -> DiscoverScreen(
@@ -239,7 +239,7 @@ fun TriReaderNavHost(navTransition: NavTransitionMode = NavTransitionMode.SLIDE)
                                 )
                                 MainTab.SHELF -> ShelfScreen(
                                     onCloudImportClick = { navController.navigate(Routes.CLOUD_IMPORT) },
-                                    onDiscoverClick = { selectedTabName = MainTab.DISCOVER.name },
+                                    onDiscoverClick = { selectMainTab(MainTab.DISCOVER) },
                                     onBookClick = { key -> navController.navigate(Routes.book(key)) },
                                     onContinue = { book ->
                                         val chapterId = book.lastChapterId
@@ -299,6 +299,19 @@ fun TriReaderNavHost(navTransition: NavTransitionMode = NavTransitionMode.SLIDE)
                         onBack = { navController.popBackStack() },
                         onDone = { navController.popBackStack() },
                     )
+                }
+                composable(Routes.LEGER_LOGIN) {
+                    LegerLoginScreen(
+                        onBack = { navController.popBackStack() },
+                        modifier = Modifier.padding(innerPadding),
+                    )
+                }
+                composable(Routes.LOCAL_IMPORT_HINT) {
+                    // 本地导入通过书架页的「导入文件」按钮完成，此处直接返回书架。
+                    androidx.compose.runtime.LaunchedEffect(Unit) { navController.popBackStack() }
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Text("请在书架页点击「导入文件」选择 TXT / EPUB", style = MaterialTheme.typography.bodyMedium)
+                    }
                 }
                 composable(Routes.NOVELIA_LOGIN) {
                     NoveliaLoginScreen(

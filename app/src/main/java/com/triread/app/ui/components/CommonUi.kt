@@ -32,6 +32,8 @@ enum class SourceVisual(
     ESJ("ESJ", EsjContainer, EsjContent),
     WENKU8("文库8", WenkuContainer, WenkuContent),
     NOVELIA("绿站", NoveliaContainer, NoveliaContent),
+    LEGER("韩轻", Color(0xFFE5F4EC), Color(0xFF16603B)),
+    LOCAL("本地", Color(0xFFF1E9DA), Color(0xFF7A5424)),
 }
 
 @Composable

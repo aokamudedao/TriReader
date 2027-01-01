@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.triread.app.TriReaderApp
+import com.triread.app.domain.model.REMOTE_DIAGNOSTIC_SOURCES
 import com.triread.app.domain.model.SourceId
 import com.triread.app.ui.components.SourceBadge
 import com.triread.app.ui.components.SourceVisual
@@ -137,7 +138,7 @@ fun SourceDiagnosticsScreen(
         )
 
         Spacer(Modifier.height(16.dp))
-        SourceId.entries.forEach { source ->
+        REMOTE_DIAGNOSTIC_SOURCES.forEach { source ->
             SourceReportCard(
                 source = source,
                 report = state.reports[source],
@@ -416,18 +417,24 @@ private fun SourceId.visual(): SourceVisual = when (this) {
     SourceId.ESJ -> SourceVisual.ESJ
     SourceId.WENKU8 -> SourceVisual.WENKU8
     SourceId.NOVELIA -> SourceVisual.NOVELIA
+    SourceId.LEGER -> SourceVisual.LEGER
+    SourceId.LOCAL -> SourceVisual.LOCAL
 }
 
 private fun SourceId.displayTitle(): String = when (this) {
     SourceId.ESJ -> "ESJ Zone"
     SourceId.WENKU8 -> "轻小说文库 Wenku8"
     SourceId.NOVELIA -> "绿站 Novelia"
+    SourceId.LEGER -> "韩轻站 Leger（Novalpie）"
+    SourceId.LOCAL -> "本地文件"
 }
 
 private fun SourceId.endpointHint(): String = when (this) {
     SourceId.ESJ -> "www.esjzone.one · HTML"
     SourceId.WENKU8 -> "WAP 站点 · UTF-8 WML"
     SourceId.NOVELIA -> "n.novelia.cc/api · JSON"
+    SourceId.LEGER -> "novalpie.cc/api · 签名+加密"
+    SourceId.LOCAL -> "本地私有目录"
 }
 
 private fun formatDuration(ms: Long): String =

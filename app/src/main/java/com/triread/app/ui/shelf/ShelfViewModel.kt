@@ -24,9 +24,14 @@ data class ShelfUiState(
     val viewMode: ShelfViewMode = ShelfViewMode.SPINE,
     val searchActive: Boolean = false,
     val query: String = "",
+    val importing: Boolean = false,
+    val importMessage: String? = null,
 )
 
-class ShelfViewModel(private val repository: ShelfRepository) : ViewModel() {
+class ShelfViewModel(
+    private val repository: ShelfRepository,
+    private val localImporter: com.triread.app.data.local.LocalBookImporter? = null,
+) : ViewModel() {
 
     private val _booksReady = MutableStateFlow(false)
     val booksReady: StateFlow<Boolean> = _booksReady.asStateFlow()
@@ -59,9 +64,46 @@ class ShelfViewModel(private val repository: ShelfRepository) : ViewModel() {
         viewModelScope.launch { repository.remove(canonical) }
     }
 
+
+    fun importLocalFiles(uris: List<android.net.Uri>) {
+        val importer = localImporter ?: return
+        if (uris.isEmpty() || _ui.value.importing) return
+        viewModelScope.launch {
+            _ui.value = _ui.value.copy(importing = true, importMessage = "准备导入 ${uris.size} 个文件…")
+            var success = 0
+            var failed = 0
+            var firstError: String? = null
+            uris.forEachIndexed { index, uri ->
+                _ui.value = _ui.value.copy(importMessage = "正在导入 (${index + 1}/${uris.size})：解析章节与封面…")
+                runCatching { importer.importFromUri(uri) }
+                    .onSuccess { summary ->
+                        runCatching { repository.addSummary(summary) }
+                        success++
+                    }
+                    .onFailure { e ->
+                        failed++
+                        if (firstError == null) firstError = e.message
+                    }
+            }
+            val summaryText = buildString {
+                append("导入完成：成功 ").append(success).append(" 本")
+                if (failed > 0) append("，失败 ").append(failed).append(" 本").append(firstError?.let { "（$it）" } ?: "")
+            }
+            _ui.value = _ui.value.copy(
+                importing = false,
+                importMessage = summaryText,
+                filter = if (success > 0) null else _ui.value.filter,
+            )
+        }
+    }
+
+    fun dismissImportMessage() {
+        if (!_ui.value.importing) _ui.value = _ui.value.copy(importMessage = null)
+    }
+
     companion object {
         fun factory(container: AppContainer): ViewModelProvider.Factory = viewModelFactory {
-            initializer { ShelfViewModel(container.shelfRepository) }
+            initializer { ShelfViewModel(container.shelfRepository, container.localBookImporter) }
         }
     }
 }
