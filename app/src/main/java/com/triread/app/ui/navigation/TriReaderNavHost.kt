@@ -145,6 +145,31 @@ fun TriReaderNavHost(navTransition: NavTransitionMode = NavTransitionMode.SLIDE)
         selectedTabName = tab.name
     }
 
+    // NavHost 在 LaunchedEffect 中才挂载 graph，首帧极快点击可能抛 Navigation graph has not been set；
+    // 统一走安全跳转：失败时延迟重试一次，仍失败则忽略，绝不崩溃。
+    val mainHandler = remember { android.os.Handler(android.os.Looper.getMainLooper()) }
+    fun navigateOverlay(route: String) {
+        val controller = overlayNavController
+        try {
+            controller.navigate(route)
+        } catch (_: Exception) {
+            mainHandler.postDelayed({
+                try {
+                    controller.navigate(route)
+                } catch (_: Exception) {
+                }
+            }, 150L)
+        }
+    }
+
+    fun popOverlayBack() {
+        val controller = overlayNavController
+        try {
+            controller.popBackStack()
+        } catch (_: Exception) {
+        }
+    }
+
     MilkyBackground {
         Box(modifier = Modifier.fillMaxSize()) {
             Column(
@@ -169,20 +194,20 @@ fun TriReaderNavHost(navTransition: NavTransitionMode = NavTransitionMode.SLIDE)
                             tabStateHolder.SaveableStateProvider(key = targetTab.name) {
                                 when (targetTab) {
                                     MainTab.DISCOVER -> DiscoverScreen(
-                                        onBookClick = { key -> overlayNavController.navigate(Routes.book(key)) },
-                                        onVerifyWenku8 = { overlayNavController.navigate(Routes.WENKU8_VERIFY) },
+                                        onBookClick = { key -> navigateOverlay(Routes.book(key)) },
+                                        onVerifyWenku8 = { navigateOverlay(Routes.WENKU8_VERIFY) },
                                         modifier = Modifier,
                                     )
                                     MainTab.SHELF -> ShelfScreen(
-                                        onCloudImportClick = { overlayNavController.navigate(Routes.CLOUD_IMPORT) },
+                                        onCloudImportClick = { navigateOverlay(Routes.CLOUD_IMPORT) },
                                         onDiscoverClick = { selectMainTab(MainTab.DISCOVER) },
-                                        onBookClick = { key -> overlayNavController.navigate(Routes.book(key)) },
+                                        onBookClick = { key -> navigateOverlay(Routes.book(key)) },
                                         onContinue = { book ->
                                             val chapterId = book.lastChapterId
                                             if (chapterId != null) {
-                                                overlayNavController.navigate(Routes.reader(book.key, chapterId))
+                                                navigateOverlay(Routes.reader(book.key, chapterId))
                                             } else {
-                                                overlayNavController.navigate(Routes.book(book.key))
+                                                navigateOverlay(Routes.book(book.key))
                                             }
                                         },
                                         modifier = Modifier,
@@ -193,14 +218,14 @@ fun TriReaderNavHost(navTransition: NavTransitionMode = NavTransitionMode.SLIDE)
                                         modifier = Modifier,
                                     )
                                     MainTab.MINE -> SettingsScreen(
-                                        onOpenLogin = { source -> overlayNavController.navigate(Routes.login(source)) },
-                                        onOpenCloudImport = { overlayNavController.navigate(Routes.CLOUD_IMPORT) },
-                                        onOpenContentFilter = { overlayNavController.navigate(Routes.CONTENT_FILTER) },
-                        onOpenPlugins = { overlayNavController.navigate(Routes.PLUGINS) },
-                                        onOpenDiagnostics = { overlayNavController.navigate(Routes.DIAGNOSTICS) },
-                                        onOpenReadingSettings = { overlayNavController.navigate(Routes.READING_SETTINGS) },
-                                        onOpenStorage = { overlayNavController.navigate(Routes.STORAGE) },
-                                        onOpenTroubleshooting = { overlayNavController.navigate(Routes.TROUBLESHOOTING) },
+                                        onOpenLogin = { source -> navigateOverlay(Routes.login(source)) },
+                                        onOpenCloudImport = { navigateOverlay(Routes.CLOUD_IMPORT) },
+                                        onOpenContentFilter = { navigateOverlay(Routes.CONTENT_FILTER) },
+                        onOpenPlugins = { navigateOverlay(Routes.PLUGINS) },
+                                        onOpenDiagnostics = { navigateOverlay(Routes.DIAGNOSTICS) },
+                                        onOpenReadingSettings = { navigateOverlay(Routes.READING_SETTINGS) },
+                                        onOpenStorage = { navigateOverlay(Routes.STORAGE) },
+                                        onOpenTroubleshooting = { navigateOverlay(Routes.TROUBLESHOOTING) },
                                         modifier = Modifier,
                                     )
                                 }
@@ -253,7 +278,7 @@ fun TriReaderNavHost(navTransition: NavTransitionMode = NavTransitionMode.SLIDE)
                         composable(Routes.DIAGNOSTICS) {
                             SourceDiagnosticsScreen(
                                 onBack = { overlayNavController.popBackStack() },
-                                onVerifyWenku8 = { overlayNavController.navigate(Routes.WENKU8_VERIFY) },
+                                onVerifyWenku8 = { navigateOverlay(Routes.WENKU8_VERIFY) },
                                 modifier = Modifier.statusBarsPadding(),
                             )
                         }
@@ -300,7 +325,7 @@ fun TriReaderNavHost(navTransition: NavTransitionMode = NavTransitionMode.SLIDE)
                         composable(Routes.PLUGINS) {
                             PluginSettingsScreen(
                                 onBack = { overlayNavController.popBackStack() },
-                                onOpenPluginBrowser = { id -> overlayNavController.navigate("plugin_browser/" + android.net.Uri.encode(id)) },
+                                onOpenPluginBrowser = { id -> navigateOverlay("plugin_browser/" + android.net.Uri.encode(id)) },
                                 modifier = Modifier.statusBarsPadding(),
                             )
                         }
@@ -312,7 +337,7 @@ fun TriReaderNavHost(navTransition: NavTransitionMode = NavTransitionMode.SLIDE)
                             PluginBrowserScreen(
                                 pluginId = pid,
                                 onBack = { overlayNavController.popBackStack() },
-                                onBookClick = { key -> overlayNavController.navigate(Routes.book(key)) },
+                                onBookClick = { key -> navigateOverlay(Routes.book(key)) },
                                 modifier = Modifier.statusBarsPadding(),
                             )
                         }
@@ -352,9 +377,9 @@ fun TriReaderNavHost(navTransition: NavTransitionMode = NavTransitionMode.SLIDE)
                                     key = key,
                                     onBack = { overlayNavController.popBackStack() },
                                     onRead = { bookKey, chapterId ->
-                                        overlayNavController.navigate(Routes.reader(bookKey, chapterId))
+                                        navigateOverlay(Routes.reader(bookKey, chapterId))
                                     },
-                                    onVerifyWenku8 = { overlayNavController.navigate(Routes.WENKU8_VERIFY) },
+                                    onVerifyWenku8 = { navigateOverlay(Routes.WENKU8_VERIFY) },
                                     modifier = Modifier.statusBarsPadding(),
                                 )
                             }
