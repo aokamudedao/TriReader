@@ -27,6 +27,7 @@ sealed interface PageItem {
     data class Image(
         val url: String,
         override val entryIndex: Int,
+        val headers: Map<String, String> = emptyMap(),
     ) : PageItem
 }
 
@@ -126,7 +127,7 @@ fun paginateChapter(
 
             is Block.Image -> {
                 if (current.isNotEmpty()) flushPage()
-                current.add(PageItem.Image(primary.url, index))
+                current.add(PageItem.Image(primary.url, index, primary.headers))
                 flushPage()
             }
         }

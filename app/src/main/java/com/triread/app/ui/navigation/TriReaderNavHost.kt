@@ -152,11 +152,13 @@ fun TriReaderNavHost(navTransition: NavTransitionMode = NavTransitionMode.SLIDE)
         val controller = overlayNavController
         try {
             controller.navigate(route)
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            android.util.Log.e("TriNav", "navigate failed first try: $route", e)
             mainHandler.postDelayed({
                 try {
                     controller.navigate(route)
-                } catch (_: Exception) {
+                } catch (e2: Exception) {
+                    android.util.Log.e("TriNav", "navigate failed retry: $route", e2)
                 }
             }, 150L)
         }

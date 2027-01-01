@@ -73,6 +73,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -108,6 +109,9 @@ import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil3.compose.AsyncImage
+import coil3.network.NetworkHeaders
+import coil3.network.httpHeaders
+import coil3.request.ImageRequest
 import com.triread.app.TriReaderApp
 import com.triread.app.domain.model.Block
 import com.triread.app.domain.model.BookKey
@@ -689,42 +693,36 @@ private fun PagedReader(
                         val page = chapter.pages[pageIndex]
                         val single = page.items.singleOrNull()
                         if (single is PageItem.Image) {
-                            Box(
+                            ReaderAsyncImage(
+                                url = single.url,
+                                headers = single.headers,
+                                contentScale = ContentScale.Fit,
+                                intrinsicHeight = false,
+                                palette = palette,
+                                onImageClick = onImageClick,
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .clip(RoundedCornerShape(8.dp))
                                     .background(palette.surface)
-                                    .clickable { onImageClick(single.url) },
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                AsyncImage(
-                                    model = single.url,
-                                    contentDescription = "插图",
-                                    contentScale = ContentScale.Fit,
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .padding(4.dp),
-                                )
-                            }
+                                    .padding(4.dp),
+                            )
                         } else {
                             Column(Modifier.fillMaxSize()) {
                                 page.items.forEachIndexed { index, item ->
                                     if (index > 0) Spacer(Modifier.height(spacingDp))
                                     when (item) {
                                         is PageItem.Text -> PageTextItem(item, settings, palette)
-                                        is PageItem.Image -> Box(
+                                        is PageItem.Image -> ReaderAsyncImage(
+                                            url = item.url,
+                                            headers = item.headers,
+                                            contentScale = ContentScale.Fit,
+                                            intrinsicHeight = false,
+                                            palette = palette,
+                                            onImageClick = onImageClick,
                                             modifier = Modifier
                                                 .fillMaxWidth()
                                                 .weight(1f),
-                                            contentAlignment = Alignment.Center,
-                                        ) {
-                                            AsyncImage(
-                                                model = item.url,
-                                                contentDescription = "插图",
-                                                contentScale = ContentScale.Fit,
-                                                modifier = Modifier.fillMaxSize(),
-                                            )
-                                        }
+                                        )
                                     }
                                 }
                             }
@@ -829,17 +827,95 @@ private fun RenderEntryView(
         }
 
         is Block.Image -> {
-            AsyncImage(
-                model = primary.url,
-                contentDescription = "插图",
+            ReaderAsyncImage(
+                url = primary.url,
+                headers = primary.headers,
                 contentScale = ContentScale.FillWidth,
+                intrinsicHeight = true,
+                palette = palette,
+                onImageClick = onImageClick,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(bottom = settings.paragraphSpacingDp.dp)
                     .clip(RoundedCornerShape(8.dp))
-                    .background(palette.surface)
-                    .clickable { onImageClick(primary.url) },
+                    .background(palette.surface),
             )
+        }
+    }
+}
+
+// 跨域第三方图床（如 imgur.la）带 esjzone Referer 会返回 403 防盗链；旧缓存章节也可能存了错误 Referer，
+// 统一在请求前清洗：非同站 Referer 一律剥掉（pixiv 图床特殊指定），无需清缓存即可生效。
+internal fun sanitizeImageHeaders(url: String, raw: Map<String, String>): Map<String, String> {
+    val urlHost = runCatching { java.net.URI(url).host.orEmpty().lowercase() }.getOrDefault("")
+    if (urlHost.contains("pximg.net")) return mapOf("Referer" to "https://www.pixiv.net/")
+    if (raw.isEmpty()) return raw
+    val refEntry = raw.entries.firstOrNull { it.key.equals("Referer", ignoreCase = true) } ?: return raw
+    val refHost = runCatching { java.net.URI(refEntry.value).host.orEmpty().lowercase() }.getOrDefault("")
+    val refBase = refHost.split('.').takeLast(2).joinToString(".")
+    val urlBase = urlHost.split('.').takeLast(2).joinToString(".")
+    val sameSite = refHost.isNotEmpty() && urlHost.isNotEmpty() &&
+        (refBase == urlBase || (refHost.contains("esjzone") && urlHost.contains("esjzone")))
+    return if (sameSite) raw else raw.filterKeys { !it.equals("Referer", ignoreCase = true) }
+}
+
+@Composable
+private fun ReaderAsyncImage(
+    url: String,
+    headers: Map<String, String>,
+    contentScale: ContentScale,
+    intrinsicHeight: Boolean,
+    palette: ReaderPalette,
+    onImageClick: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    var retry by remember(url) { mutableIntStateOf(0) }
+    var status by remember(url, retry) { mutableStateOf("loading") } // loading / done / error
+    val request = remember(url, retry) {
+        val clean = sanitizeImageHeaders(url, headers)
+        val nh = NetworkHeaders.Builder().apply {
+            clean.forEach { (k, v) -> add(k, v) }
+        }.build()
+        ImageRequest.Builder(context).data(url).httpHeaders(nh).build()
+    }
+
+    val rootModifier = if (intrinsicHeight) {
+        if (status == "done") modifier else modifier.heightIn(min = 140.dp)
+    } else {
+        modifier
+    }
+
+    Box(modifier = rootModifier, contentAlignment = Alignment.Center) {
+        AsyncImage(
+            model = request,
+            contentDescription = "插图",
+            contentScale = contentScale,
+            onSuccess = { status = "done" },
+            onError = { state ->
+                android.util.Log.e("ReaderImg", "load failed url=$url headers=$headers", state.result.throwable)
+                status = "error"
+            },
+            modifier = (if (intrinsicHeight) Modifier.fillMaxWidth() else Modifier.fillMaxSize())
+                .then(if (status == "done") Modifier.clickable { onImageClick(url) } else Modifier),
+        )
+        if (status == "loading") {
+            CircularProgressIndicator(
+                modifier = Modifier.size(24.dp),
+                strokeWidth = 2.dp,
+                color = palette.text.copy(alpha = 0.55f),
+            )
+        } else if (status == "error") {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier
+                    .background(palette.surface)
+                    .clickable { retry++ }
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+            ) {
+                Text("插图加载失败", style = MaterialTheme.typography.bodySmall, color = palette.text.copy(alpha = 0.8f))
+                Text("点击重试", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+            }
         }
     }
 }

@@ -159,6 +159,28 @@ class EsjParserTest {
     }
 
     @Test
+    fun `parseChapter assigns proper referer per image host`() {
+        val html = """
+            <html><body>
+            <div class="forum-content">
+              <p><img src="https://imgur.la/images/2026/10/09/work-1.md.png"></p>
+              <p><img src="https://i.pximg.net/img-original/img/2026/01/01/img-p0.png"></p>
+              <p><img src="/assets/self.png"></p>
+            </div>
+            </body></html>
+        """.trimIndent()
+        val doc = EsjParser.parseChapter(html, "$base/forum/1791517117/595474.html", BookKey.esj("1791517117"), "595474")
+        val imgs = doc.original.filterIsInstance<Block.Image>()
+        assertEquals(3, imgs.size)
+        // imgur.la rejects esjzone referer with 403; must send no referer
+        assertTrue(imgs[0].headers.isEmpty())
+        // pixiv requires pixiv referer
+        assertEquals("https://www.pixiv.net/", imgs[1].headers["Referer"])
+        // own domain keeps chapter referer
+        assertEquals("$base/forum/1791517117/595474.html", imgs[2].headers["Referer"])
+    }
+
+    @Test
     fun `parseChapter reports permission page`() {
         val html = "<html><body><div class='alert'>權限不足，請先登入</div></body></html>"
         val error = runCatching {

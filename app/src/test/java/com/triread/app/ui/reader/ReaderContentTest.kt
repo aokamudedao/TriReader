@@ -115,4 +115,28 @@ class ReaderContentTest {
         assertEquals("原文二", (entries[2].primary as Block.Text).text)
         assertEquals("原文三", (entries[3].primary as Block.Text).text)
     }
+
+    @Test
+    fun `sanitizeImageHeaders strips cross site referer and keeps same site and pixiv`() {
+        // Old cached ESJ blocks carry esjzone referer on third-party imgur.la -> must be stripped
+        val cleaned = sanitizeImageHeaders(
+            "https://imgur.la/images/1.png",
+            mapOf("Referer" to "https://www.esjzone.one/forum/1791517117/595474.html"),
+        )
+        assertTrue(cleaned.isEmpty())
+
+        // Same site referer is preserved
+        val same = sanitizeImageHeaders(
+            "https://www.esjzone.one/img/a.png",
+            mapOf("Referer" to "https://www.esjzone.one/forum/1/2.html"),
+        )
+        assertEquals("https://www.esjzone.one/forum/1/2.html", same["Referer"])
+
+        // Pixiv host gets pixiv referer even from cached wrong referer
+        val px = sanitizeImageHeaders(
+            "https://i.pximg.net/img-original/x.png",
+            mapOf("Referer" to "https://www.esjzone.one/forum/1/2.html"),
+        )
+        assertEquals("https://www.pixiv.net/", px["Referer"])
+    }
 }

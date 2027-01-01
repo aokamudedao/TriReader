@@ -217,7 +217,6 @@ object EsjParser {
 
     private fun extractBlocks(content: Element, chapterUrl: String): List<Block> {
         val blocks = mutableListOf<Block>()
-        val referenceHeaders = mapOf("Referer" to chapterUrl)
 
         fun appendTexts(raw: String) {
             raw.split('\n').forEach { line ->
@@ -234,7 +233,7 @@ object EsjParser {
                     .ifBlank { img.attr("src") }
                 val url = normalizeImageUrl(raw, chapterUrl) ?: return@forEach
                 if (url.startsWith("data:")) return@forEach
-                blocks.add(Block.Image(url = url, headers = referenceHeaders))
+                blocks.add(Block.Image(url = url, headers = imageHeadersFor(url, chapterUrl)))
             }
         }
 
@@ -246,7 +245,7 @@ object EsjParser {
                         .ifBlank { child.absUrl("data-src") }
                         .ifBlank { child.attr("data-src") }
                     normalizeImageUrl(raw, chapterUrl)?.let { url ->
-                        blocks.add(Block.Image(url = url, headers = referenceHeaders))
+                        blocks.add(Block.Image(url = url, headers = imageHeadersFor(url, chapterUrl)))
                     }
                 }
 
@@ -262,6 +261,14 @@ object EsjParser {
             appendTexts(textWithBreaks(content))
         }
         return blocks
+    }
+
+    // 防盗链 Referer 策略：pixiv 图床要求 pixiv Referer；ESJ 自家图带章节 Referer；
+    // 第三方图床（如 imgur.la）带 esjzone Referer 会被判盗链返回 403，不带 Referer 才能正常加载。
+    private fun imageHeadersFor(url: String, chapterUrl: String): Map<String, String> = when {
+        url.contains("pximg.net", ignoreCase = true) -> mapOf("Referer" to "https://www.pixiv.net/")
+        url.contains("esjzone", ignoreCase = true) -> mapOf("Referer" to chapterUrl)
+        else -> emptyMap()
     }
 
     private fun textWithBreaks(element: Element): String {
