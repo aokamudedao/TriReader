@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+    <!-- Wenku8's legacy WAP site is HTTP-only. It is used for public reading without account cookies. -->
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">www.wenku8.net</domain>
+        <domain includeSubdomains="false">wap.wenku8.com</domain>
+        <domain includeSubdomains="false">img.wenku8.com</domain>
+    </domain-config>
+</network-security-config>
