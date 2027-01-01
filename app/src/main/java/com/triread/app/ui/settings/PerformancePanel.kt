@@ -54,6 +54,14 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
+private fun readProcessThreadCount(): Int = runCatching {
+    java.io.File("/proc/self/status").bufferedReader().useLines { lines ->
+        lines.firstOrNull { it.startsWith("Threads:") }
+            ?.substringAfter("Threads:")?.trim()?.toIntOrNull()
+    }
+}.getOrNull() ?: -1
+
+
 private data class RuntimeStats(
     val fps: Int = 0,
     val jankFrames: Int = 0,
@@ -109,7 +117,7 @@ private fun rememberRuntimeStats(): RuntimeStats {
                     javaHeapMb = javaUsedMb.toInt(),
                     javaMaxMb = javaMaxMb.toInt(),
                     nativeHeapMb = nativeUsedMb.toInt(),
-                    threads = Thread.getAllStackTraces().keys.size,
+                    threads = readProcessThreadCount(),
                     shelfCacheMbUsed = (ShelfTexturePool.usedBytes / (1024 * 1024)).toInt(),
                     shelfCacheItems = ShelfTexturePool.cachedCount,
                 )
@@ -398,4 +406,5 @@ private fun SwitchRow(title: String, subtitle: String, checked: Boolean, onChang
         Spacer(Modifier.width(12.dp))
         Switch(checked = checked, onCheckedChange = onChange)
     }
+
 }

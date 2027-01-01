@@ -758,9 +758,10 @@ private class ShelfRenderer(
 
     // 以下为 draw pass 专用的只读缓存查询（绝不现场光栅化文字或创建 Bitmap，保证主线程绘制零重活）。
     fun peekRest(book: ShelfBook, number: Int, coverBitmap: ImageBitmap?): Bitmap? {
+        val prefix = "r|${book.canonical}|$number|${metrics.spine}|${metrics.cover}|${metrics.bodyHeight}|${colors.dark}|"
         val coverTag = coverBitmap?.let { System.identityHashCode(it).toString() } ?: "none"
-        val key = "r|${book.canonical}|$number|${metrics.spine}|${metrics.cover}|${metrics.bodyHeight}|${colors.dark}|$coverTag"
-        return ShelfTexturePool.get(key)
+        return ShelfTexturePool.get(prefix + coverTag)
+            ?: (if (coverBitmap != null) ShelfTexturePool.get(prefix + "none") else null)
     }
 
     fun peekSpine(book: ShelfBook, number: Int): Bitmap? {
@@ -769,9 +770,10 @@ private class ShelfRenderer(
     }
 
     fun peekCover(book: ShelfBook, number: Int, coverBitmap: ImageBitmap?): Bitmap? {
+        val prefix = "c|${book.canonical}|$number|${metrics.cover}|${metrics.bodyHeight}|${colors.dark}|"
         val coverTag = coverBitmap?.let { System.identityHashCode(it).toString() } ?: "none"
-        val key = "c|${book.canonical}|$number|${metrics.cover}|${metrics.bodyHeight}|${colors.dark}|$coverTag"
-        return ShelfTexturePool.get(key)
+        return ShelfTexturePool.get(prefix + coverTag)
+            ?: (if (coverBitmap != null) ShelfTexturePool.get(prefix + "none") else null)
     }
 }
 
@@ -805,7 +807,8 @@ internal fun ArchiveShelf(
     }
     val activeBook = books.getOrNull(activeIndex.coerceIn(0, books.lastIndex)) ?: books.first()
     val perfConfig = LocalPerfConfig.current
-    val covers = rememberShelfCoverBitmaps(books, activeIndex)
+    val coverCache = rememberShelfCoverBitmaps(books, activeIndex)
+    val covers = coverCache.map
 
     BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
         val widthDp = if (maxWidth.value.isFinite()) minOf(maxWidth.value, ShelfGeometry.MAX_VIEWPORT_WIDTH) else 320f
@@ -826,16 +829,15 @@ internal fun ArchiveShelf(
             TextMeasurer(fontFamilyResolver, density, layoutDirection, cacheSize = 256)
         }
         val bakeVersion = remember { androidx.compose.runtime.mutableIntStateOf(0) }
-        // 封面位图内容签名（加载到位的 URL 集合），避免 covers.size 相同但封面变化时漏烘焙。
-        val coversSignature = remember(covers.toMap()) { covers.keys.sorted().joinToString("|") }
+        val coverBatch = coverCache.version.intValue
 
         val currentIndexState = androidx.compose.runtime.rememberUpdatedState(activeIndex)
-        // 后台预烘焙纹理：不随每次焦点变化重启任务（只在书架列表/封面/宽度档位变化时跑一轮），主线程 draw 帧只 blit。
-        LaunchedEffect(listKey, faces, coversSignature, metrics.reach) {
+        // 后台预烘焙纹理：不随焦点变化重启；封面整批到位时仅递增一次版本触发增量烘焙。
+        LaunchedEffect(listKey, faces, coverBatch, metrics.reach) {
             if (books.isEmpty()) return@LaunchedEffect
             val snapshotBooks = books
             val snapshotRuns = spineRuns
-            val snapshotCovers = covers.toMap()
+            val snapshotCovers = coverCache.map.toMap()
             val center = Math.floorMod(currentIndexState.value, snapshotBooks.size)
             withContext(shelfBakeDispatcher) {
                 val size = snapshotBooks.size
@@ -1151,33 +1153,38 @@ private fun bakeRest(
     )
 }
 
+private class ShelfCoverCache {
+    val map: HashMap<String, ImageBitmap> = HashMap()
+    val version = androidx.compose.runtime.mutableIntStateOf(0)
+}
+
 @Composable
 private fun rememberShelfCoverBitmaps(
     books: List<ShelfBook>,
     activeIndex: Int,
-): Map<String, ImageBitmap> {
+): ShelfCoverCache {
     val context = LocalContext.current
     val coverPx = LocalPerfConfig.current.coverSizePx
-    val bitmaps = remember { mutableStateMapOf<String, ImageBitmap>() }
+    // 用普通 HashMap 存封面位图，避免组合作用域读取 SnapshotStateMap 导致每张图到位都重组整个书架。
+    val cache = remember { ShelfCoverCache() }
     val targets = remember(books, activeIndex) {
         if (books.isEmpty()) {
             emptyList()
         } else {
             val size = books.size
             val center = Math.floorMod(activeIndex, size)
-            (-6..6).mapNotNull { offset ->
+            (-10..10).mapNotNull { offset ->
                 books[Math.floorMod(center + offset, size)].coverUrl?.takeIf { it.isNotBlank() }
             }.distinct()
         }
     }
     LaunchedEffect(targets, coverPx) {
-        // 并发拉取目标封面后一次性批量发布；已加载过的封面不随滑走立即删除，
-        // 避免来回滑动时封面 key 反复变化触发书脊/封面纹理重新合成。
-        val missing = targets.filter { !bitmaps.containsKey(it) }
+        val missing = targets.filter { cache.map[it] == null }
         val loaded = kotlinx.coroutines.coroutineScope {
-            missing.map { url ->
+            missing.chunked(6).flatMap { chunk ->
+                chunk.map { url ->
                     async(Dispatchers.IO) {
-                        val bitmap = runCatching {
+                        runCatching {
                             val loader = SingletonImageLoader.get(context)
                             val request = ImageRequest.Builder(context)
                                 .data(url)
@@ -1192,20 +1199,30 @@ private fun rememberShelfCoverBitmaps(
                             } else {
                                 raw
                             }
-                            software?.asImageBitmap()
+                            software?.asImageBitmap()?.let { url to it }
                         }.getOrNull()
-                        if (bitmap != null) url to bitmap else null
                     }
-            }.mapNotNull { it.await() }.toMap()
+                }.mapNotNull { it.await() }
+            }.toMap()
         }
-        if (bitmaps.size > 48) {
-            val keep = targets.toSet()
-            val stale = bitmaps.keys.filter { it !in keep }.take(bitmaps.size - 48)
-            stale.forEach { bitmaps.remove(it) }
+        // 所有加载与清理一次性落盘，整批最多递增一次版本，杜绝频繁触发预烘焙与重绘。
+        var changed = false
+        if (loaded.isNotEmpty()) {
+            cache.map.putAll(loaded)
+            changed = true
         }
-        if (loaded.isNotEmpty()) bitmaps.putAll(loaded)
+        if (cache.map.size > 80) {
+            val keepUrls = targets.toSet()
+            val centerBook = books.getOrNull(activeIndex.coerceIn(0, (books.size - 1).coerceAtLeast(0)))?.coverUrl
+            val toRemove = cache.map.keys
+                .filter { it !in keepUrls && it != centerBook }
+                .take(cache.map.size - 80)
+            toRemove.forEach { cache.map.remove(it) }
+            if (toRemove.isNotEmpty()) changed = true
+        }
+        if (changed) cache.version.intValue += 1
     }
-    return bitmaps
+    return cache
 }
 
 private fun DrawScope.drawShelfScene(

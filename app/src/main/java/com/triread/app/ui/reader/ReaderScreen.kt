@@ -160,7 +160,7 @@ fun ReaderScreen(
     var showBookmarksSheet by rememberSaveable { mutableStateOf(false) }
     var menuOpen by remember { mutableStateOf(false) }
     var lightboxUrl by remember { mutableStateOf<String?>(null) }
-    var displayFraction by remember { mutableFloatStateOf(0f) }
+    val displayFraction = remember { mutableFloatStateOf(0f) }
 
     val view = LocalView.current
     val activity = view.context as? Activity
@@ -204,7 +204,7 @@ fun ReaderScreen(
     val entries = remember(activeDoc, settings.translationMode, settings.translationEngine, engines) {
         if (activeDoc == null) emptyList() else buildRenderEntries(activeDoc, settings, engines)
     }
-    LaunchedEffect(ui.navSeq) { displayFraction = 0f }
+    LaunchedEffect(ui.navSeq) { displayFraction.floatValue = 0f }
 
     Box(
         modifier = modifier
@@ -231,7 +231,7 @@ fun ReaderScreen(
                 initialBlockProvider = viewModel::takePendingBlock,
                 onToggleBars = { barsVisible = !barsVisible },
                 onBlockVisible = viewModel::onBlockVisible,
-                onProgress = { displayFraction = it },
+                onProgress = { f -> displayFraction.floatValue = f },
                 onFraction = viewModel::maybePrefetch,
                 onPrevChapterAtEnd = { viewModel.goPrev(atEnd = true) },
                 onNextChapter = viewModel::goNext,
@@ -246,10 +246,9 @@ fun ReaderScreen(
                 settings = settings,
                 ui = ui,
                 initialBlockProvider = viewModel::takePendingBlock,
-                barsVisible = barsVisible,
                 onToggleBars = { barsVisible = !barsVisible },
                 onBlockVisible = viewModel::onBlockVisible,
-                onProgress = { displayFraction = it },
+                onProgress = { f -> displayFraction.floatValue = f },
                 onFraction = viewModel::maybePrefetch,
                 onPrevChapterAtEnd = { viewModel.goPrev(atEnd = false) },
                 onNextChapter = viewModel::goNext,
@@ -290,33 +289,55 @@ fun ReaderScreen(
             }
         }
 
-        if (barsVisible && activeDoc != null) {
-            ReaderTopBar(
-                palette = palette,
-                bookTitle = ui.detail?.title ?: key.canonical,
-                chapterTitle = activeDoc.title,
-                onBack = onBack,
-                menuOpen = menuOpen,
-                onMenuOpenChange = { menuOpen = it },
-                bookmarkCount = bookmarks.size,
-                onAddBookmark = viewModel::addBookmark,
-                onOpenBookmarks = { showBookmarksSheet = true },
-                onRefresh = viewModel::refreshChapter,
-                sourceUrl = ui.detail?.sourceUrl,
-                onOpenSource = { url -> openExternal(context, url) },
+        if (activeDoc != null) {
+            androidx.compose.animation.AnimatedVisibility(
+                visible = barsVisible,
+                enter = androidx.compose.animation.slideInVertically(
+                    animationSpec = androidx.compose.animation.core.tween(180),
+                ) { -it } + androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(140)),
+                exit = androidx.compose.animation.slideOutVertically(
+                    animationSpec = androidx.compose.animation.core.tween(150),
+                ) { -it } + androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(110)),
                 modifier = Modifier.align(Alignment.TopCenter),
-            )
-            ReaderBottomBar(
-                palette = palette,
-                ui = ui,
-                fraction = displayFraction,
-                onPrev = { viewModel.goPrev(atEnd = settings.pageMode == PageMode.PAGED) },
-                onNext = viewModel::goNext,
-                onToc = { showTocSheet = true },
-                onSettings = { showSettingsSheet = true },
-                onComments = { showCommentsSheet = true },
+            ) {
+                ReaderTopBar(
+                    palette = palette,
+                    bookTitle = ui.detail?.title ?: key.canonical,
+                    chapterTitle = activeDoc.title,
+                    onBack = onBack,
+                    menuOpen = menuOpen,
+                    onMenuOpenChange = { menuOpen = it },
+                    bookmarkCount = bookmarks.size,
+                    onAddBookmark = viewModel::addBookmark,
+                    onOpenBookmarks = { showBookmarksSheet = true },
+                    onRefresh = viewModel::refreshChapter,
+                    sourceUrl = ui.detail?.sourceUrl,
+                    onOpenSource = { url -> openExternal(context, url) },
+                    modifier = Modifier,
+                )
+            }
+            androidx.compose.animation.AnimatedVisibility(
+                visible = barsVisible,
+                enter = androidx.compose.animation.slideInVertically(
+                    animationSpec = androidx.compose.animation.core.tween(180),
+                ) { it } + androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(140)),
+                exit = androidx.compose.animation.slideOutVertically(
+                    animationSpec = androidx.compose.animation.core.tween(150),
+                ) { it } + androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(110)),
                 modifier = Modifier.align(Alignment.BottomCenter),
-            )
+            ) {
+                ReaderBottomBar(
+                    palette = palette,
+                    ui = ui,
+                    fractionState = displayFraction,
+                    onPrev = { viewModel.goPrev(atEnd = settings.pageMode == PageMode.PAGED) },
+                    onNext = viewModel::goNext,
+                    onToc = { showTocSheet = true },
+                    onSettings = { showSettingsSheet = true },
+                    onComments = { showCommentsSheet = true },
+                    modifier = Modifier,
+                )
+            }
         }
     }
 
@@ -396,7 +417,6 @@ private fun ScrollReader(
     settings: ReaderSettings,
     ui: ReaderUiState,
     initialBlockProvider: () -> Int,
-    barsVisible: Boolean,
     onToggleBars: () -> Unit,
     onBlockVisible: (Int) -> Unit,
     onProgress: (Float) -> Unit,
@@ -448,8 +468,8 @@ private fun ScrollReader(
             contentPadding = PaddingValues(
                 start = settings.pageMarginDp.dp,
                 end = settings.pageMarginDp.dp,
-                top = if (barsVisible) 88.dp else 20.dp,
-                bottom = if (barsVisible) 128.dp else 36.dp,
+                top = 88.dp,
+                bottom = 128.dp,
             ),
         ) {
             item(key = "chapter_header_${doc.chapterId}") {
@@ -630,10 +650,14 @@ private fun PagedReader(
                     },
             ) { pageIndex ->
                 val anim = settings.pageTurnAnimation
+                // 仅在翻页方向跨过 0 时改变层级的布尔值，避免拖动过程中逐帧触发整页文字重组
+                val coverAbove by remember(anim) {
+                    androidx.compose.runtime.derivedStateOf { pagerState.currentPageOffsetFraction > 0f }
+                }
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .zIndex(if (anim == PageTurnAnimation.COVER && pagerState.currentPageOffsetFraction > 0f) 1f else 0f)
+                        .zIndex(if (anim == PageTurnAnimation.COVER && coverAbove) 1f else 0f)
                         .graphicsLayer {
                             val pos = (pageIndex - pagerState.currentPage) + pagerState.currentPageOffsetFraction
                             val unit = size.width
@@ -980,10 +1004,40 @@ private fun ReaderTopBar(
 }
 
 @Composable
+private fun ReaderProgressLine(
+    fractionState: androidx.compose.runtime.State<Float>,
+    chapterText: String,
+    palette: ReaderPalette,
+) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            text = chapterText,
+            style = MaterialTheme.typography.labelSmall,
+            color = palette.secondaryText,
+            modifier = Modifier.weight(1f),
+        )
+        Text(
+            text = "${(fractionState.value * 100).toInt()}%",
+            style = MaterialTheme.typography.labelSmall,
+            color = palette.secondaryText,
+        )
+    }
+    Spacer(Modifier.height(5.dp))
+    LinearProgressIndicator(
+        progress = { fractionState.value },
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(2.dp),
+        color = palette.accent,
+        trackColor = palette.divider,
+    )
+}
+
+@Composable
 private fun ReaderBottomBar(
     palette: ReaderPalette,
     ui: ReaderUiState,
-    fraction: Float,
+    fractionState: androidx.compose.runtime.State<Float>,
     onPrev: () -> Unit,
     onNext: () -> Unit,
     onToc: () -> Unit,
@@ -1001,28 +1055,7 @@ private fun ReaderBottomBar(
                 .navigationBarsPadding()
                 .padding(horizontal = 16.dp, vertical = 8.dp),
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = if (ui.chapterTotal > 0) "第 ${ui.chapterIndex + 1} / ${ui.chapterTotal} 章" else "章节进度",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = palette.secondaryText,
-                    modifier = Modifier.weight(1f),
-                )
-                Text(
-                    text = "${(fraction * 100).toInt()}%",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = palette.secondaryText,
-                )
-            }
-            Spacer(Modifier.height(5.dp))
-            LinearProgressIndicator(
-                progress = { fraction },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(2.dp),
-                color = palette.accent,
-                trackColor = palette.divider,
-            )
+            ReaderProgressLine(fractionState = fractionState, chapterText = if (ui.chapterTotal > 0) "第 ${ui.chapterIndex + 1} / ${ui.chapterTotal} 章" else "章节进度", palette = palette)
             Spacer(Modifier.height(4.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),

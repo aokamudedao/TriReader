@@ -431,7 +431,17 @@ private fun GlassBottomBar(
             ) {
                 MainTab.entries.forEach { tab ->
                     val selected = currentRoute == tab.route
-                    val tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                    val targetTint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                    val tint by androidx.compose.animation.animateColorAsState(
+                        targetValue = targetTint,
+                        animationSpec = androidx.compose.animation.core.tween(durationMillis = 180),
+                        label = "tabTint",
+                    )
+                    val barColor by androidx.compose.animation.animateColorAsState(
+                        targetValue = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
+                        animationSpec = androidx.compose.animation.core.tween(durationMillis = 180),
+                        label = "tabIndicator",
+                    )
                     Column(
                         modifier = Modifier
                             .weight(1f)
@@ -459,7 +469,7 @@ private fun GlassBottomBar(
                                 .width(16.dp)
                                 .height(2.dp)
                                 .clip(CircleShape)
-                                .background(if (selected) MaterialTheme.colorScheme.primary else Color.Transparent),
+                                .background(barColor),
                         )
                     }
                 }

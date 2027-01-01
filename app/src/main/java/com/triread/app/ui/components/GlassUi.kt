@@ -72,15 +72,21 @@ fun MilkyBackground(
     val glass = LocalGlassEffect.current
     val scheme = MaterialTheme.colorScheme
     val brightness = 0.299f * scheme.background.red + 0.587f * scheme.background.green + 0.114f * scheme.background.blue
-    val backgroundBrush = when {
-        !glass -> Brush.linearGradient(listOf(scheme.background, scheme.background))
-        brightness < 0.5f -> Brush.linearGradient(listOf(scheme.background, scheme.surfaceVariant, scheme.background))
-        else -> MilkyGradientBrush
+    val backgroundBrush = androidx.compose.runtime.remember(glass, brightness, scheme.background, scheme.surfaceVariant) {
+        when {
+            !glass -> null
+            brightness < 0.5f -> Brush.linearGradient(listOf(scheme.background, scheme.surfaceVariant, scheme.background))
+            else -> MilkyGradientBrush
+        }
+    }
+    val bgModifier: Modifier = if (backgroundBrush != null) {
+        Modifier.fillMaxSize().background(backgroundBrush)
+    } else {
+        Modifier.fillMaxSize().background(color = scheme.background)
     }
     Box(
         modifier = modifier
-            .fillMaxSize()
-            .background(backgroundBrush)
+            .then(bgModifier)
             .then(
                 if (glass) {
                     Modifier.drawWithCache {
