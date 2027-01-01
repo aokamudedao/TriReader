@@ -6,7 +6,8 @@
 
 基于 Kotlin + Jetpack Compose（Material 3）原生开发，采用简洁实色卡片界面（无玻璃叠层），内置多章预缓存、源站评论区、云端收藏导入、离线缓存、首次引导与应用内检查更新。
 
-- 当前版本：**1.2.0**（versionCode 7）
+- 当前版本：**1.2.1**（versionCode 8）
+- 下载安装：[GitHub Releases 下载最新签名 APK](https://github.com/aokamudedao/TriReader/releases/latest)（Android 8.0 及以上）
 - 开源协议：**GPL-3.0**（详见根目录 [`LICENSE`](./LICENSE)）
 - 仓库地址：https://github.com/aokamudedao/TriReader
 - 系统要求：Android 8.0（API 26）及以上，适配至 Android 16（API 36）
